@@ -43,7 +43,20 @@ Frontmatter + one-line note, rewritten in full on every transition (never patche
   `pending`. A blocker sets that phase `blocked` with the reason in its `summary` and
   the trailing note.
 - `review.substeps`: `code arch comments tests errors types simplify pr` (the review
-  extension's passes), each updated as it runs.
+  extension's passes), each updated as it runs. A substep also takes `skipped` — the
+  pass was never launched — so a review that ran three of seven passes reads as three
+  `done` and four `skipped`, not seven `done`. `skipped` is substep-only, and the
+  `substep` verb exits 1 on a status it does not know, so a typo cannot land as
+  `pending`.
+
+**Update the dashboard before you refresh a consumer.** The agent-os content schema
+validates substeps against `done | active | pending | blocked`, and a single card
+containing `skipped` fails the **whole** `astro build` and a cold `astro dev` start
+(`InvalidContentEntryDataError`), not just that card — and it persists, because the
+writer keeps the value across rewrites. Teach `src/content.config.ts` (the
+`substeps: z.record(phaseStatus)` line) to accept it first, e.g.
+`z.record(z.enum([...phaseStatus.options, "skipped"]))`, and only then run
+`./install.ts --force` on any consumer.
 
 A reference template lives at `<dashboard>/branches/_TEMPLATE.md` (files starting
 with `_` are ignored by the dashboard).

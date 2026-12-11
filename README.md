@@ -50,6 +50,9 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    on the base — a squash merge leaves no ancestry, so the branch's own touched paths (from its commit
                    history, minus commit_exclude) are compared against the fetched origin/<base> instead of a hand-typed
                    path list that differed every run (issue #49); UNKNOWN, or a check that cannot run at all, is a refusal;
+                   pr-supersede-check.ts <pr|branch> answers, before the base is merged into a stale PR, whether the base
+                   already shipped the work: base commits since the fork point under files the PR adds mean SUPERSEDED
+                   (close it, or file the delta) — read-only, no worktree or install, UNKNOWN is not a pass (issue #101);
                    install-deps.ts also runs CocoaPods, Carthage, `swift package resolve` and
                    `xcodebuild -resolvePackageDependencies` (after Node/Python, so React Native works), and the
                    XCODE_ARTIFACTS guard keeps untracked Xcode/SwiftPM artifacts out of auto-commits

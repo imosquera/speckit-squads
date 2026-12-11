@@ -23,12 +23,15 @@ Designed to be invoked as the `after_implement` hook (alongside the existing aut
   squashed commit subject uses the same string.
 - `--body-file <path>` — use the file's text in place of the generated
   description (the `Spec:` pointer lines). `Closes #N` is still appended unless
-  the text already closes that issue (`Closes`/`Fixes`/`Resolves #N`), and the
-  agent-session footer is still appended. The path is read relative to the cwd;
-  an unreadable file is an error before anything is pushed or created.
+  the text already closes the linked issue (`Closes`/`Fixes`/`Resolves #N`) —
+  outside code fences, inline code and HTML comments, where GitHub ignores it —
+  and the agent-session footer is still appended. The path is read relative to
+  the cwd; an unreadable or empty file is an error before anything is pushed or
+  created.
 
 Pass both in the one call rather than following up with `gh pr edit`. On a PR
-that already exists they update it (`gh pr edit`), and only the ones passed.
+that already exists they update it (`gh pr edit`), and only the ones passed; a
+failed update is an error. A flag value may not start with `--`.
 
 ## Pre-Execution (Mandatory)
 
@@ -47,12 +50,12 @@ If a command that is supposed to run is unavailable or fails, stop and return an
 1. Run mandatory pre-execution commands:
    - `/speckit-archive-feature` (skipped in `--draft` mode)
    - `/speckit-git-commit`
-2. Verify `gh` is installed and the cwd is a git repo on a non-default branch. The repository is the **cwd's** (`git rev-parse --show-toplevel`), so a call from a feature worktree opens that worktree's PR even when the script path points into the main checkout; the script's own location is used only outside a repository.
+2. Verify `gh` is installed and the cwd is a git repo on a non-default branch. The repository is the **cwd's** (`git rev-parse --show-toplevel`), so a call from a feature worktree opens that worktree's PR even when the script path points into the main checkout, and the script prints the checkout and branch it is working on. It refuses outside a repository, and when the script itself sits in a *linked* worktree other than the cwd's checkout — that call could mean either, and the script force-pushes; `cd` into the checkout you mean.
 3. Resolve the feature:
    - The feature directory is derived from the current branch (`specs/<branch>`, honouring `SPECIFY_FEATURE_DIRECTORY`/`SPECIFY_FEATURE`) → used to derive the PR title from the spec's H1 and to mention spec/plan/tasks paths in the PR body.
    - When a `source_issue` is present the title is prefixed `#N: `, so the PR reads as the delivery of that issue in a list view. A prefix, not a trailing `(#N)` — GitHub appends `(#<pr>)` to the subject itself on a squash merge, and a title carrying both would read as two PR numbers. Double-prefixing is guarded, so a spec H1 that already names the issue is left alone. The squashed commit subject uses the same string, keeping commit and PR titles identical.
    - `source_issue` is read from `.specify/feature.json` — the only field read from it — or recovered from the worktree's sidecar when core Spec Kit's `setup-plan` overwrote the file (issue #78) → if present and numeric, append `Closes #N` to the PR body. If the sidecar says this worktree was linked and the issue cannot be recovered, the command stops rather than opening a PR that closes nothing.
-4. If `squash_before_pr: true` in `git-config.yml`, squash every commit between `merge-base(HEAD, origin/<base>)` and `HEAD` into a single commit (title from the spec H1 or `--title`, body listing the original commit subjects). The base is fetched first and the remote-tracking ref wins; the local `<base>` is used only when origin has no copy — a local base behind origin would fold the base's own commits into the squash (issue #124). A failed fetch warns and continues on the copy already here. Aborts if the working tree has uncommitted changes.
+4. If `squash_before_pr: true` in `git-config.yml`, squash every commit between the branch's fork point and `HEAD` into a single commit (title from the spec H1 or `--title`, body listing the original commit subjects). The fork point is the **later** of `merge-base(HEAD, origin/<base>)` — fetched first — and `merge-base(HEAD, <local base>)`: a local base behind origin, or one carrying commits origin lacks, would otherwise fold the base's own commits into the squash (issue #124). If neither is an ancestor of the other the local base has diverged; origin's is used and a warning says so. A failed fetch warns and continues on the copy already here. Excluded generated artifacts (`commit_exclude`) are reset to that same fork point. Aborts if the working tree has uncommitted changes.
 5. If the branch isn't yet on `origin`, push it (`git push -u origin <branch>`). If it was already pushed and a squash happened, force-push with `--force-with-lease`.
 6. If a PR already exists for the branch, print its URL and exit. In `--draft` mode, if that existing PR is *not* a draft, also print a warning naming `gh pr ready <url> --undo` — the script does not change the draft state of a PR it did not create. `--title`/`--body-file` are applied to it with `gh pr edit`; without them its title and body are left alone.
 7. Otherwise, run `gh pr create --base <base> --head <branch> --title <derived or --title> --body <derived or --body-file>`, adding `--draft` in draft mode. The draft flag is passed to `gh pr create` directly — never create a mergeable PR and convert it afterwards with `gh pr ready --undo`.
@@ -107,7 +110,9 @@ says to merge as usual.
 
 - If `/speckit-archive-feature` (non-draft mode only) or `/speckit-git-commit` is unavailable or fails: error and stop before PR creation.
 - If an unknown option or a second positional argument is passed, or `--title`/`--body-file` has no value: error with the usage line and stop.
-- If `--body-file` cannot be read: error and stop before anything is pushed or created.
+- If `--body-file` cannot be read or is empty: error and stop before anything is pushed or created.
+- If the cwd is outside a git repository, or the script sits in a linked worktree other than the cwd's checkout: refuse, nothing touched.
+- If `gh pr edit` fails while applying `--title`/`--body-file` to an existing PR: error.
 - In `--draft` mode with a pre-existing non-draft PR: warn with the `gh pr ready --undo` hint and exit successfully; the existing PR is left untouched.
 - If `gh` is missing: error with install hint.
 - If the current branch equals the base branch: refuse.

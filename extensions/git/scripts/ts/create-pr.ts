@@ -12,7 +12,7 @@
 //   replaces the generated description, and `Closes #N` plus the session footer
 //   are still appended. Both also update a PR that already exists (issue #124).
 // Status lines go to stderr; stdout stays empty.
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { commitExcludes, resolveBaseRef, resolveFeature, sourceIssueSidecar } from "./git-common.ts";
 
@@ -27,7 +27,7 @@ for (let i = 0; i < argv.length; i++) {
   if (a === "--draft") draft = true;
   else if (a === "--title" || a === "--body-file") {
     const v = argv[++i];
-    if (!v) {
+    if (!v || v.startsWith("--")) {
       console.error(`[specify] Error: ${a} needs a value`);
       console.error(USAGE);
       process.exit(1);
@@ -39,6 +39,10 @@ for (let i = 0; i < argv.length; i++) {
         bodyArg = readFileSync(v, "utf8").replace(/\s+$/, "");
       } catch {
         console.error(`[specify] Error: cannot read --body-file: ${v}`);
+        process.exit(1);
+      }
+      if (!bodyArg) {
+        console.error(`[specify] Error: --body-file is empty: ${v}`);
         process.exit(1);
       }
     }
@@ -103,15 +107,27 @@ if (!Bun.which("gh")) {
 // The caller's checkout, not the script's: run from a feature worktree through
 // the main checkout's path, the script location is `main` (issue #124).
 const top = git("rev-parse", "--show-toplevel");
-const root = (top.ok && top.out) || findProjectRoot(import.meta.dir) || process.cwd();
-process.chdir(root);
-
-if (!git("rev-parse", "--is-inside-work-tree").ok) {
-  console.error("[specify] Error: not inside a git repository");
+if (!top.ok || !top.out) {
+  console.error("[specify] Error: not inside a git repository; cd into the checkout whose PR you mean");
   process.exit(1);
 }
+const root = top.out;
+// The mirror call is ambiguous and this script force-pushes: a script inside one
+// linked worktree, run from a different checkout, could mean either.
+const scriptRoot = findProjectRoot(import.meta.dir);
+if (scriptRoot && realpathSync(scriptRoot) !== realpathSync(root)) {
+  const dirs = git("-C", scriptRoot, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").out.split("\n");
+  if (dirs.length === 2 && dirs[0] !== dirs[1]) {
+    console.error(`[specify] Error: this script belongs to the linked worktree ${scriptRoot}`);
+    console.error(`[specify]   but was run from ${root}. Refusing to guess; cd into the checkout you mean`);
+    console.error("[specify]   and run that checkout's own copy of the script.");
+    process.exit(1);
+  }
+}
+process.chdir(root);
 
 const currentBranch = must(["git", "rev-parse", "--abbrev-ref", "HEAD"], "pipe");
+console.error(`[specify] Opening a PR from ${root} (branch ${currentBranch})`);
 if (currentBranch === baseBranch) {
   console.error(`[specify] Error: refuse to open a PR from ${baseBranch} into itself`);
   process.exit(1);
@@ -148,10 +164,23 @@ if (hasIssue && !new RegExp(`^#${sourceIssue}([^0-9]|$)`).test(title)) title = `
 let body = bodyArg ?? (featureDir
   ? `Spec: \`${featureDir}/spec.md\`\n\nSee plan, tasks, and quickstart under \`${featureDir}/\`.`
   : `See branch \`${currentBranch}\`.`);
-// A supplied body keeps the linkage (issue #78) unless it already closes the issue itself.
-if (hasIssue && !new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?\\s+#${sourceIssue}\\b`, "i").test(body)) {
-  body += `\n\nCloses #${sourceIssue}`;
+// A supplied body keeps the linkage (issue #78) unless text GitHub would act on
+// already closes this issue: not a fenced block, an HTML comment or inline code.
+function closesIssue(text: string): boolean {
+  let fenced = false;
+  const prose = text
+    .split("\n")
+    .filter((l) => {
+      const fence = /^\s*(```|~~~)/.test(l);
+      if (fence) fenced = !fenced;
+      return !fence && !fenced;
+    })
+    .join("\n")
+    .replace(/<!--[\s\S]*?(-->|$)/g, "")
+    .replace(/`[^`\n]*`/g, "");
+  return new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?\\s+#${sourceIssue}\\b`, "i").test(prose);
 }
+if (hasIssue && !closesIssue(body)) body += `\n\nCloses #${sourceIssue}`;
 
 const configText = readText(`${root}/.specify/extensions/git/git-config.yml`);
 // One scalar from git-config.yml, whitespace-stripped and lowercased; "" when absent.
@@ -192,18 +221,38 @@ if (configScalar("pr_session_footer") !== "false" && sessionId) {
 const { ref: baseRef, fetchFailed } = resolveBaseRef(root, baseBranch, true);
 if (fetchFailed) console.error(`[specify] Warning: could not fetch ${baseBranch} from origin; ${baseRef ?? baseBranch} may be stale`);
 
+// Where this branch's own work starts: of the fork points from origin's base and
+// the local one, the later. origin's wins when the local base is behind; the
+// local one wins when it carries commits origin lacks (unpushed, or origin is a
+// stale fork), which are the base's work and not this feature's.
+const forkFrom = (ref: string) => {
+  const r = git("merge-base", "HEAD", ref);
+  return r.ok ? r.out : "";
+};
+const isAncestor = (a: string, b: string) => git("merge-base", "--is-ancestor", a, b).ok;
+let mergeBase = baseRef ? forkFrom(baseRef) : "";
+{
+  const localRef = `refs/heads/${baseBranch.replace(/^origin\//, "")}`;
+  const localFork = git("rev-parse", "--verify", "--quiet", localRef).ok ? forkFrom(localRef) : "";
+  if (!mergeBase || (localFork && isAncestor(mergeBase, localFork))) mergeBase = localFork || mergeBase;
+  else if (localFork && !isAncestor(localFork, mergeBase)) {
+    console.error(`[specify] Warning: local ${baseBranch} has diverged from ${baseRef}; using ${baseRef} as the base`);
+  }
+}
+
 // (a) Working tree: the shared handler (issues #55, #62).
 Bun.spawnSync([process.execPath, `${import.meta.dir}/scrub-commit-exclude.ts`, "--repo", root], { stdout: "inherit", stderr: "inherit" });
 
-// (b) History: an excluded path committed on the branch is reset to the base,
-// removed from the index first so branch-ADDED files under it go too.
+// (b) History: an excluded path committed on the branch is reset to the fork
+// point (not the base's tip: the PR diff is three-dot, so a rebuild the base took
+// since would itself show up), removed from the index first so branch-ADDED files go too.
 {
   let resetAny = false;
   for (const ex of commitExcludes(root)) {
-    if (baseRef && !git("diff", "--quiet", `${baseRef}...HEAD`, "--", ex).ok) {
+    if (mergeBase && !git("diff", "--quiet", mergeBase, "HEAD", "--", ex).ok) {
       console.error(`[specify] Excluded artifact diverges from ${baseBranch}; resetting: ${ex}`);
       git("rm", "-rq", "--cached", "--ignore-unmatch", "--", ex);
-      git("checkout", baseRef, "--", ex);
+      git("checkout", mergeBase, "--", ex);
       resetAny = true;
     }
   }
@@ -215,8 +264,6 @@ Bun.spawnSync([process.execPath, `${import.meta.dir}/scrub-commit-exclude.ts`, "
 }
 
 if (squash) {
-  const mb = baseRef ? git("merge-base", "HEAD", baseRef) : null;
-  const mergeBase = mb?.ok ? mb.out : "";
   if (!mergeBase) {
     console.error(`[specify] Error: cannot compute merge-base with ${baseBranch}; aborting squash`);
     process.exit(1);
@@ -256,7 +303,11 @@ if (gh("pr", "view", currentBranch).ok) {
     const edit = ["gh", "pr", "edit", currentBranch];
     if (titleArg) edit.push("--title", title);
     if (bodyArg !== null) edit.push("--body", body);
-    must(edit, "ignore");
+    const r = run(edit);
+    if (!r.ok) {
+      console.error(`[specify] Error: could not update the existing PR ${url}: ${r.both}`);
+      process.exit(1);
+    }
     console.error(`[specify] Updated the existing PR's ${[titleArg && "title", bodyArg !== null && "body"].filter(Boolean).join(" and ")}`);
   }
   syncPrLabels(currentBranch);

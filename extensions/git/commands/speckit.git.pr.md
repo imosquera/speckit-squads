@@ -78,7 +78,7 @@ contract, since the script never invokes that command itself.
 When a PR has fallen behind and the task is "merge in `main` and repush", ask
 first whether the base has already shipped the PR's work on its own:
 
-- **Bash**: `bun .specify/extensions/git/scripts/ts/pr-supersede-check.ts <pr-number | branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--json]` — exit 0 `CLEAR`, 1 `SUPERSEDED`, 2 `UNKNOWN`
+- **Bash**: `bun .specify/extensions/git/scripts/ts/pr-supersede-check.ts <pr-number | branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--no-fetch] [--json]` — exit 0 `CLEAR`, 1 `SUPERSEDED`, 2 `UNKNOWN`
 
 It is read-only and needs no worktree and no dependency install, so run it
 **before** creating either. `SUPERSEDED` means the base has commits since the

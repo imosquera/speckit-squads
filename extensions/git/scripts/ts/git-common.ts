@@ -242,15 +242,21 @@ export function ignoreFeatureJson(worktree: string): void {
  * `base` as a commit-ish in `root`, remote-tracking ref first: a GitHub squash
  * merge moves origin/<base> and leaves the local branch where it was, so the
  * local one is only the fallback (issue #49). `fetch` refreshes origin's copy
- * first. null when nothing resolves — callers refuse on it, never guess.
+ * first. `ref` is null when nothing resolves — callers refuse on it, never
+ * guess — and for a base starting with `-`, which git would read as an option.
+ * `fetchFailed` says the refresh was tried and did not happen, so `ref` may be
+ * a stale copy; a caller whose answer depends on the base's newest commits
+ * must not pass on it.
  */
-export function resolveBaseRef(root: string, base: string, fetch: boolean): string | null {
+export function resolveBaseRef(root: string, base: string, fetch: boolean): { ref: string | null; fetchFailed: boolean } {
+  if (base.startsWith("-")) return { ref: null, fetchFailed: false };
   const bare = base.replace(/^origin\//, "");
-  if (fetch && git(root, "remote", "get-url", "origin") !== null) git(root, "fetch", "--quiet", "origin", bare);
+  const fetchFailed =
+    fetch && git(root, "remote", "get-url", "origin") !== null && git(root, "fetch", "--quiet", "origin", bare) === null;
   for (const c of [`origin/${bare}`, `refs/remotes/origin/${bare}`, base]) {
-    if (git(root, "rev-parse", "--verify", "--quiet", `${c}^{commit}`) !== null) return c;
+    if (git(root, "rev-parse", "--verify", "--quiet", `${c}^{commit}`) !== null) return { ref: c, fetchFailed };
   }
-  return null;
+  return { ref: null, fetchFailed };
 }
 
 /**

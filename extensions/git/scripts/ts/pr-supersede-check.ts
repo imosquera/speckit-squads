@@ -10,9 +10,13 @@
 // Usage: pr-supersede-check.ts <pr-number | branch | commit> [--base <ref>] [--repo <dir>]
 //                              [--exclude <path>]... [--no-fetch] [--json]
 //
+// An all-digit argument is always a PR number; name a branch called `123` as
+// `refs/heads/123`.
+//
 // Contract: first stdout line is `CLEAR:` / `SUPERSEDED:` / `UNKNOWN:`; exit 0
-// CLEAR, 1 SUPERSEDED, 2 UNKNOWN. Only exit 0 says "go ahead and merge". --json
-// replaces the CLEAR/SUPERSEDED text with one JSON line of fixed shape.
+// CLEAR, 1 SUPERSEDED, 2 UNKNOWN (a usage error included). Only exit 0 says "go
+// ahead and merge". --json replaces the CLEAR/SUPERSEDED text with one JSON line
+// of fixed shape.
 import { resolve } from "node:path";
 import { statSync } from "node:fs";
 import { commitExcludes, resolveBaseRef } from "./git-common.ts";
@@ -21,7 +25,7 @@ const USAGE =
   "[pr-supersede-check] Usage: pr-supersede-check.ts <pr-number | branch | commit> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--no-fetch] [--json]";
 
 function dieUsage(msg: string): never {
-  console.error(`[pr-supersede-check] ${msg}`);
+  console.log(`UNKNOWN: ${msg}`);
   console.error(USAGE);
   process.exit(2);
 }
@@ -47,7 +51,12 @@ for (let i = 0; i < argv.length; i++) {
   };
   if (a === "--base") base = next("a ref");
   else if (a === "--repo") repo = next("a directory");
-  else if (a === "--exclude") excludes.push(next("a path"));
+  else if (a === "--exclude") {
+    const e = next("a path");
+    // An empty exclude is the pathspec for everything: no added files, always CLEAR.
+    if (!e) dieUsage("--exclude requires a non-empty path");
+    excludes.push(e);
+  }
   else if (a === "--no-fetch") doFetch = false;
   else if (a === "--json") json = true;
   else if (a === "--help" || a === "-h") {
@@ -55,8 +64,9 @@ for (let i = 0; i < argv.length; i++) {
                              [--exclude <path>]... [--no-fetch] [--json]
 
 Run BEFORE merging the base into a PR that has fallen behind. An all-digit
-argument is a PR number (head and base are read from gh); anything else is a
-branch or commit.
+argument is always a PR number (head and base are read from gh) — name a branch
+called 123 as refs/heads/123. Anything else is a branch or commit; a branch that
+also exists on origin is read from origin when the two differ.
 
 Verdict (first line of stdout):
   CLEAR:      the base has not touched any file this PR adds — merge as usual
@@ -91,7 +101,6 @@ function git(cwd: string, ...args: string[]): { ok: boolean; code: number; out: 
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore" });
   return { ok: r.exitCode === 0, code: r.exitCode ?? -1, out: r.stdout.toString().replace(/\n+$/, "") };
 }
-const lines = (s: string) => s.split("\n").filter((l) => l !== "");
 const nul = (s: string) => s.split("\0").filter((l) => l !== "");
 
 if (!git(repo, "rev-parse", "--is-inside-work-tree").ok) unknown(`${repo} is not a git repository`);
@@ -119,14 +128,25 @@ if (/^\d+$/.test(target)) {
   if (!base && typeof view.baseRefName === "string") base = view.baseRefName;
   if (!isCommit(headRef) && doFetch) g("fetch", "--quiet", "origin", `pull/${pr}/head`);
   if (!isCommit(headRef)) unknown(`PR #${pr}'s head ${headRef.slice(0, 8)} is not in this repository — fetch it first`);
-} else if (!isCommit(headRef)) {
-  if (isCommit(`origin/${target}`)) headRef = `origin/${target}`;
-  else unknown(`no such branch or commit '${target}'`);
+} else {
+  // Remote first, as for the base: the PR is what origin holds, and a local
+  // branch left behind it adds fewer files and reads as CLEAR.
+  const sha = (ref: string) => g("rev-parse", "--verify", "--quiet", `${ref}^{commit}`).out;
+  const local = sha(`refs/heads/${target}`);
+  const remote = sha(`refs/remotes/origin/${target}`);
+  if (remote && (!isCommit(target) || (local && local !== remote))) {
+    headRef = `refs/remotes/origin/${target}`;
+    label = `origin/${target}`;
+    if (local) console.error(`[pr-supersede-check] local '${target}' (${local.slice(0, 8)}) differs from origin/${target} (${remote.slice(0, 8)}) — checking origin's`);
+  } else if (!isCommit(target)) unknown(`no such branch or commit '${target}'`);
 }
 
 base ||= "main";
-const baseRef = resolveBaseRef(root, base, doFetch);
+const resolved = resolveBaseRef(root, base, doFetch);
+const baseRef = resolved.ref;
 if (baseRef === null) unknown(`base '${base}' does not resolve to a commit here`);
+// A base that could not be refreshed is missing exactly the commits being asked about.
+if (resolved.fetchFailed) unknown(`could not refresh origin/${base.replace(/^origin\//, "")} — re-run with --no-fetch to accept the local copy`);
 
 const headSha = g("rev-parse", `${headRef}^{commit}`).out;
 const baseSha = g("rev-parse", `${baseRef}^{commit}`).out;
@@ -148,22 +168,37 @@ if (!added.ok) unknown(`could not diff ${label} against its fork point`);
 const filesAddedByPr = nul(added.out).sort();
 
 // The deciding evidence: base commits since the fork point under those paths.
+// The added files never go on a command line: as arguments they are pathspecs
+// (`r/[id].ts` is a glob, `:x.ts` is magic) and enough of them overflow argv.
+// Each side is listed whole and intersected here, by literal path.
+const addedSet = new Set(filesAddedByPr);
 let mainCommits: { sha: string; subject: string }[] = [];
+let touched: string[] = [];
 let addAdd: string[] = [];
 if (filesAddedByPr.length && commitsBehind > 0) {
-  const log = g("log", "--format=%h%x09%s", `${mergeBase}..${baseSha}`, "--", ...filesAddedByPr);
-  if (!log.ok) unknown(`could not read ${baseRef}'s history for the files ${label} adds`);
-  mainCommits = lines(log.out).map((l) => {
-    const t = l.indexOf("\t");
-    return { sha: l.slice(0, t), subject: l.slice(t + 1) };
-  });
+  const log = g("log", "--format=%x01%h%x09%s%x02", "--name-only", "--no-renames", "-z", `${mergeBase}..${baseSha}`);
+  if (!log.ok) unknown(`could not read ${baseRef}'s history since the fork point`);
+  const hit = new Set<string>();
+  for (const rec of log.out.split("\x01").slice(1)) {
+    const end = rec.indexOf("\x02");
+    const names = nul(rec.slice(end + 1)).map((n) => n.replace(/^\n+/, "")).filter((n) => addedSet.has(n));
+    if (!names.length) continue;
+    for (const n of names) hit.add(n);
+    const head = rec.slice(0, end);
+    const t = head.indexOf("\t");
+    mainCommits.push({ sha: head.slice(0, t), subject: head.slice(t + 1) });
+  }
+  touched = filesAddedByPr.filter((f) => hit.has(f));
   // add/add = absent at the fork point, present on both sides, different content.
   // Read off the two trees rather than parsed out of a merge's prose.
   const blobs = (rev: string) => {
+    const r = g("ls-tree", "-r", "-z", rev);
+    if (!r.ok) unknown(`could not list the tree of ${rev.slice(0, 8)}`);
     const m = new Map<string, string>();
-    for (const e of nul(g("ls-tree", "-r", "-z", rev, "--", ...filesAddedByPr).out)) {
+    for (const e of nul(r.out)) {
       const t = e.indexOf("\t");
-      m.set(e.slice(t + 1), e.slice(0, t));
+      const path = e.slice(t + 1);
+      if (addedSet.has(path)) m.set(path, e.slice(0, t));
     }
     return m;
   };
@@ -209,7 +244,6 @@ if (!superseded) {
   process.exit(0);
 }
 
-const touched = filesAddedByPr.filter((f) => g("log", "-1", "--format=%h", `${mergeBase}..${baseSha}`, "--", f).out);
 console.log(
   `SUPERSEDED: ${baseRef} has ${mainCommits.length} commit(s) since the fork point under ${touched.length} of the ${filesAddedByPr.length} file(s) ${label} adds — read them before merging; close as superseded, or file the delta`,
 );

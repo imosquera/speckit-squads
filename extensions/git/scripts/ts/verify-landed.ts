@@ -97,7 +97,7 @@ if (!g("rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok && !g("rev
 
 base ||= "main";
 
-const baseRef = resolveBaseRef(root, base, doFetch);
+const baseRef = resolveBaseRef(root, base, doFetch).ref;
 if (baseRef === null) unknown(`base '${base}' does not resolve to a commit here — cannot prove anything; do not delete`);
 
 // --exclude adds to commit_exclude; it never replaces it.

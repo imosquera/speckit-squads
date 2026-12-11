@@ -240,7 +240,7 @@ Six presets target `speckit.implement`, so their install priorities are **load-b
 
 | Priority | Preset | Strategy | Role |
 |---|---|---|---|
-| 5 | `worktree-isolation` | wrap | outermost — the `cd` must precede every write |
+| 5 | `worktree-isolation` | wrap | outermost — the `cd` must precede every write; also carries the Edit/Write/Read-on-absolute-paths rule |
 | 7 | `progress-report` | wrap | dashboard card |
 | 8 | `implement-prelude-skills` | wrap | prelude runs just before implementation |
 | 9 | `parse-dont-validate` | wrap | discipline + AST gate hug the implementation |

@@ -61,6 +61,16 @@ independently.
   verb to reach for. Nothing runs these for you: the core command body *suggests*
   optional hooks and only *directs* mandatory ones, so an optional hook you don't
   invoke simply never happened (issue #45).
+- **Edit with Edit/Write and read with Read, never a `python3 -` heredoc or
+  `sed -n`. Use absolute paths, not a `cd <worktree> &&` prefix.** This holds in
+  every step that touches a file — the fast path's direct implementation, Step 7,
+  and the gate fixes after it — and goes verbatim into the prompt of any subagent
+  you dispatch. A `python3 - <<'PY' … s.replace(old, new) … PY` edit re-sends the
+  whole old and new text, and a `str.replace` that matches nothing fails silently:
+  the file is unchanged and the step "succeeds", where Edit refuses. Runs were
+  making 8–36 such edits and 20–40 `sed -n`/`grep -n` reads per session (issue
+  #110). The shell is for *running* things (gates, `git`, `gh`, the scripts this
+  file names), not for reading or rewriting source.
 - **Tracking pipeline stages with the harness task tools?** `TaskCreate` /
   `TaskUpdate` / `TaskList` are **deferred** — their schemas aren't loaded, so
   calling one cold fails with `InputValidationError` (typed params get sent as

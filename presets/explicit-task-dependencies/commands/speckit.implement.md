@@ -57,6 +57,7 @@ For each `Wave N` block in `## Execution Wave DAG`, in order:
    - A pointer to `<feature_dir>/plan.md` and `<feature_dir>/spec.md` for context.
    - The dependency list (so the subagent knows what state to assume already exists).
    - An instruction to make ONLY the changes the task describes — no opportunistic refactors, no cross-task edits.
+   - The absolute path of the worktree, and this rule verbatim: "Edit with Edit/Write and read with Read, never a `python3 -` heredoc or `sed -n`. Use absolute paths, not a `cd <worktree> &&` prefix." A scripted `str.replace` that matches nothing leaves the file unchanged and reports success (issue #110).
    - An instruction to report back in under 100 words: what changed, file paths touched, anything blocking.
 
    Default `subagent_type` is `general-purpose`. Use a more specific type only when the task's nature obviously matches one (e.g. a UI task → a frontend-design agent if present in the project).

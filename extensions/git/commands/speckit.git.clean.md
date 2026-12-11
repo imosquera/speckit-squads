@@ -32,9 +32,37 @@ You **MUST** consider the user input before proceeding (if not empty).
 8. Delete the feature branch with `git branch -D` after the worktree is removed.
 9. Leave a short status summary describing what was cleaned and what was skipped.
 
+## Sweeping the whole repo (`--all`)
+
+When the request is repo-wide — "clean up merged worktrees and branches" — run the sweep, never a hand-rolled `git worktree list` + `gh pr list` join:
+
+```bash
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+bun "$PROJECT_DIR/.specify/extensions/git/scripts/ts/clean.ts" --all --dry-run   # list only
+bun "$PROJECT_DIR/.specify/extensions/git/scripts/ts/clean.ts" --all             # clean every `landed` worktree
+```
+
+`clean.ts --all` runs `worktree-audit.ts`, which prints one JSON record per worktree — `{path, branch, pr, prState, mergedAt, landedOnBase, dirty, ahead, behind, unpushed, verdict, reason}` — and cleans **only** the `landed` ones, each through the same single-target path as above (steps 4–8, so the landed check and the dirty check run again at deletion time). Everything else is listed as `declined <path> [<branch>]: <verdict> — <reason>`; relay that list to the user and do not clean those by hand.
+
+| verdict | meaning | cleaned by `--all` |
+| --- | --- | --- |
+| `landed` | `verify-landed.ts` proved the content is on the base | yes |
+| `open-pr` | a PR is still open — deleting the branch closes it | no |
+| `closed-unmerged` | PR closed without merging; deleting throws the work away | no — needs a human |
+| `no-pr-unpushed` | no PR, commits exist only locally | no |
+| `unlanded` | pushed or merged, yet the branch holds content the base lacks | no |
+| `dirty` | uncommitted or untracked changes | no |
+| `in-use-by-another-session` | touched inside the live window (`SPECKIT_GIT_LIVE_WINDOW_MIN`, default 120) | no |
+| `main-worktree` / `current-worktree` | the primary checkout / where the command runs from | never |
+| `unknown` | `gh` failed, the PR list was truncated, detached HEAD, locked, or the landed check could not answer | no |
+
+Precedence is top-down in the script header: structural refusals, then `dirty`, then recent activity, then an open PR, and only then `landed`. `--force` is **refused** with `--all`; a worktree the sweep declined is cleaned only by naming it (`--worktree <path>`), where `--force` keeps its single-target meaning. A worktree that just merged reads `in-use-by-another-session` until the window passes — re-run with `SPECKIT_GIT_LIVE_WINDOW_MIN=0` only when the user confirms no other session is using it.
+
 ## Execution
 
 - **Bash**: `bun .specify/extensions/git/scripts/ts/clean.ts [--force|-f] [--base <ref>] [--worktree <path>] [--spec <path>] [--issue <number>] [target]`
+- **Bash** (repo-wide sweep): `bun .specify/extensions/git/scripts/ts/clean.ts --all [--dry-run] [--base <ref>]` — exit 0 when every `landed` worktree was cleaned (declines are not failures), 1 when one could not be or the audit could not run
+- **Bash** (the audit on its own): `bun .specify/extensions/git/scripts/ts/worktree-audit.ts [--base <ref>] [--repo <dir>] [--no-fetch]` — one JSON record per line; exit 0 when the audit ran, 2 when it could not
 - **Bash** (the landed check on its own, e.g. before deleting a branch by hand): `bun .specify/extensions/git/scripts/ts/verify-landed.ts <branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--json]` — exit 0 `LANDED`, 1 `NOT-LANDED`, 2 `UNKNOWN`
 
 ## Graceful Degradation

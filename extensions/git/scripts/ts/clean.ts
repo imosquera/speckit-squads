@@ -5,6 +5,7 @@
 // the work is on the base; the gate fails closed (issue #49).
 //
 // Usage: clean.ts [--force|-f] [--base <ref>] [--worktree <path>] [--spec <path>] [--issue <number>] [target]
+//        clean.ts --all [--dry-run] [--base <ref>]   sweep every worktree worktree-audit.ts calls `landed` (issue #100)
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { resolveFeature } from "./git-common.ts";
@@ -14,6 +15,10 @@ let baseBranch = "";
 let targetWorktree = "";
 let targetSpec = "";
 let targetIssue = "";
+let all = false;
+let dryRun = false;
+// Captured before the chdir below: --all must never sweep the checkout it was started from.
+const invokedFrom = process.cwd();
 const positional: string[] = [];
 
 function fail(msg: string): never {
@@ -33,8 +38,11 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--worktree") targetWorktree = next("a path");
   else if (a === "--spec") targetSpec = next("a path");
   else if (a === "--issue") targetIssue = next("a number");
+  else if (a === "--all") all = true;
+  else if (a === "--dry-run") dryRun = true;
   else if (a === "--help" || a === "-h") {
     console.log(`Usage: clean.ts [--force|-f] [--base <ref>] [--worktree <path>] [--spec <path>] [--issue <number>] [target]
+       clean.ts --all [--dry-run] [--base <ref>]
 
 Targets may be a worktree path, a spec directory, or an issue number.
 
@@ -42,7 +50,12 @@ Refuses to clean unless verify-landed.ts proves the branch's work is on the
 base (default main) — a squash merge leaves no ancestry, so content is what is
 checked. A detached HEAD is verified by its commit sha; if the check cannot run
 at all (no resolvable HEAD, or no verify-landed.ts) it refuses too.
---force overrides, discarding whatever the branch still holds.`);
+--force overrides, discarding whatever the branch still holds.
+
+--all sweeps the repo: it runs worktree-audit.ts and cleans only the worktrees
+whose verdict is 'landed', each through this same single-target path, and lists
+every worktree it declined and why. --dry-run lists without cleaning. --force
+is refused with --all: a sweep never deletes work that is not proven landed.`);
     process.exit(0);
   } else positional.push(a);
 }
@@ -89,6 +102,60 @@ const prefixed = (text: string, prefix: string) =>
 
 if (!Bun.which("git")) fail("git not found");
 if (!git("rev-parse", "--is-inside-work-tree").ok) fail("not a git repository");
+
+// Repo-wide sweep (issue #100). The audit decides; each landed worktree is then
+// cleaned by this script's own single-target path, which re-runs the landed gate
+// and the dirty check at deletion time. Never with --force.
+if (all || dryRun) {
+  if (!all) fail("--dry-run only applies to --all");
+  if (force) fail("--force is not allowed with --all: a sweep only cleans worktrees proven landed; clean a specific one with --force --worktree <path>");
+  if (targetWorktree || targetSpec || targetIssue) fail("--all takes no target");
+  const baseArgs = baseBranch ? ["--base", baseBranch] : [];
+  const audit = Bun.spawnSync([process.execPath, `${scriptDir}/worktree-audit.ts`, "--repo", process.cwd(), ...baseArgs], {
+    cwd: invokedFrom,
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  if (audit.exitCode !== 0) fail("--all: worktree-audit.ts could not run; nothing was cleaned");
+  // Parse every record before the first deletion: one unreadable line aborts the sweep.
+  const records = audit.stdout
+    .toString()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      let r: unknown;
+      try {
+        r = JSON.parse(line);
+      } catch {}
+      const o = typeof r === "object" && r !== null ? (r as Record<string, unknown>) : {};
+      if (typeof o.path !== "string" || !o.path || typeof o.verdict !== "string") fail(`--all: unreadable audit record; nothing was cleaned: ${line}`);
+      return { path: o.path, verdict: o.verdict, branch: typeof o.branch === "string" ? o.branch : "?", reason: typeof o.reason === "string" ? o.reason : "" };
+    });
+  let cleaned = 0;
+  let failed = 0;
+  for (const r of records.filter((x) => x.verdict === "landed")) {
+    if (dryRun) {
+      console.log(`[clean] would clean ${r.path} [${r.branch}]: ${r.reason}`);
+      continue;
+    }
+    console.log(`[clean] --all: cleaning ${r.path} [${r.branch}]: ${r.reason}`);
+    const one = Bun.spawnSync([process.execPath, `${scriptDir}/clean.ts`, "--worktree", r.path, ...baseArgs], { stdout: "inherit", stderr: "inherit" });
+    if (one.exitCode === 0) cleaned++;
+    else {
+      failed++;
+      console.error(`[clean] --all: ${r.path} was NOT cleaned (see above)`);
+    }
+  }
+  const declined = records.filter((x) => x.verdict !== "landed");
+  for (const r of declined) console.log(`[clean] declined ${r.path} [${r.branch}]: ${r.verdict} — ${r.reason}`);
+  const landedCount = records.length - declined.length;
+  console.log(
+    dryRun
+      ? `[clean] --all --dry-run: ${landedCount} would be cleaned, ${declined.length} declined; nothing was changed`
+      : `[clean] --all: cleaned ${cleaned}, failed ${failed}, declined ${declined.length}`,
+  );
+  process.exit(failed ? 1 : 0);
+}
 
 let worktreeRoot: string;
 if (targetWorktree) worktreeRoot = targetWorktree;

@@ -187,9 +187,7 @@ runs the typecheck when bun and `node_modules` are present. The `parse-dont-vali
 needs only `bun` on PATH: it parses with a pinned `oxc-parser` from `~/.cache/speckit-squads/pdv`, so
 the consumer needs no `typescript` install (TS 7, TS 5 or none).
 
-`bun run test` runs every test. CI (`.github/workflows/ci.yml`) has a `test` job and an `ios-smoke`
-job that runs `scripts/ci-ios-smoke.ts` on real Xcode (needs `xcodegen`); locally, run
-`bun scripts/ci-ios-smoke.ts` with Xcode installed.
+`bun run test` runs every test. CI (`.github/workflows/ci.yml`) has one job, `test`.
 
 `install.ts` first runs `check-cli-usage.ts`, which aborts the install on two classes of
 invented path. It verifies every `specify <verb>` a command file tells an agent to execute

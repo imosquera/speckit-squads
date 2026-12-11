@@ -11,8 +11,8 @@ install.ts         install every extension+preset into a Spec Kit project
 uninstall.ts       remove every extension+preset from a Spec Kit project
 check-cli-usage.ts validate `specify <verb>` calls AND every script path in command files
 scripts/           gen-agent-index.ts (the consumer-side command->script index, run by install.ts) + check-script-paths.ts + jev.ts (the canonical Jev helper, see *Jev*)
-                   + manifest.ts (selectPresets/presetPriority) + ci-ios-smoke.ts
-.github/workflows/ci.yml   `test` job + `ios-smoke` job (real Xcode, needs xcodegen)
+                   + manifest.ts (selectPresets/presetPriority)
+.github/workflows/ci.yml   `test` job
 ```
 
 **Installed layout is not the same shape.** In a consumer project, `specify` copies each
@@ -85,8 +85,7 @@ with its base's script needs `export {}` so tsc treats it as a module, not as a
 global-scope clash with the other copy.
 
 **Testing.** `bun run test` runs every `test-*.ts`, every `selftest-*.ts` and
-`sim-destination.ts --selftest`. The CI `ios-smoke` job runs `scripts/ci-ios-smoke.ts`
-on real Xcode; locally, `bun scripts/ci-ios-smoke.ts` with Xcode installed.
+`sim-destination.ts --selftest`.
 
 ## Install / uninstall
 

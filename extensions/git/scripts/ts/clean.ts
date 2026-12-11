@@ -17,8 +17,10 @@ let targetSpec = "";
 let targetIssue = "";
 let all = false;
 let dryRun = false;
-// Captured before the chdir below: --all must never sweep the checkout it was started from.
-const invokedFrom = process.cwd();
+let noFetch = false;
+// Read before the chdir below, and only --all needs it: --all must never sweep the
+// checkout it was started from. "" = unreadable (the shell's cwd was just deleted).
+let invokedFrom = "";
 const positional: string[] = [];
 
 function fail(msg: string): never {
@@ -40,6 +42,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--issue") targetIssue = next("a number");
   else if (a === "--all") all = true;
   else if (a === "--dry-run") dryRun = true;
+  else if (a === "--no-fetch") noFetch = true;
   else if (a === "--help" || a === "-h") {
     console.log(`Usage: clean.ts [--force|-f] [--base <ref>] [--worktree <path>] [--spec <path>] [--issue <number>] [target]
        clean.ts --all [--dry-run] [--base <ref>]
@@ -55,7 +58,9 @@ at all (no resolvable HEAD, or no verify-landed.ts) it refuses too.
 --all sweeps the repo: it runs worktree-audit.ts and cleans only the worktrees
 whose verdict is 'landed', each through this same single-target path, and lists
 every worktree it declined and why. --dry-run lists without cleaning. --force
-is refused with --all: a sweep never deletes work that is not proven landed.`);
+is refused with --all: a sweep never deletes work that is not proven landed.
+--no-fetch skips verify-landed.ts's fetch of the base (the sweep passes it: the
+audit has just fetched).`);
     process.exit(0);
   } else positional.push(a);
 }
@@ -82,6 +87,11 @@ function findProjectRoot(dir: string): string | null {
 }
 
 const scriptDir = import.meta.dir;
+if (all) {
+  try {
+    invokedFrom = process.cwd();
+  } catch {}
+}
 process.chdir(findProjectRoot(scriptDir) ?? process.cwd());
 
 function git(...args: string[]): { ok: boolean; out: string } {
@@ -110,6 +120,7 @@ if (all || dryRun) {
   if (!all) fail("--dry-run only applies to --all");
   if (force) fail("--force is not allowed with --all: a sweep only cleans worktrees proven landed; clean a specific one with --force --worktree <path>");
   if (targetWorktree || targetSpec || targetIssue) fail("--all takes no target");
+  if (!invokedFrom) fail("--all: the current directory is unreadable, so the worktree this runs from cannot be excluded; cd into the repo and retry");
   const baseArgs = baseBranch ? ["--base", baseBranch] : [];
   const audit = Bun.spawnSync([process.execPath, `${scriptDir}/worktree-audit.ts`, "--repo", process.cwd(), ...baseArgs], {
     cwd: invokedFrom,
@@ -139,7 +150,8 @@ if (all || dryRun) {
       continue;
     }
     console.log(`[clean] --all: cleaning ${r.path} [${r.branch}]: ${r.reason}`);
-    const one = Bun.spawnSync([process.execPath, `${scriptDir}/clean.ts`, "--worktree", r.path, ...baseArgs], { stdout: "inherit", stderr: "inherit" });
+    // --no-fetch: the audit fetched seconds ago, and a second fetch would stamp a refused worktree as in use.
+    const one = Bun.spawnSync([process.execPath, `${scriptDir}/clean.ts`, "--worktree", r.path, "--no-fetch", ...baseArgs], { stdout: "inherit", stderr: "inherit" });
     if (one.exitCode === 0) cleaned++;
     else {
       failed++;
@@ -213,7 +225,7 @@ if (blocked) {
   }
   console.error(`[clean] --force: ${blocked}; cleaning without the landed check`);
 } else {
-  const args = [verifyTarget, "--repo", worktreeRoot, ...(baseBranch ? ["--base", baseBranch] : [])];
+  const args = [verifyTarget, "--repo", worktreeRoot, ...(baseBranch ? ["--base", baseBranch] : []), ...(noFetch ? ["--no-fetch"] : [])];
   const r = Bun.spawnSync([process.execPath, verifier, ...args], { stdout: "pipe", stderr: "pipe" });
   const out = prefixed(r.stdout.toString() + r.stderr.toString(), "[clean] ");
   if (r.exitCode === 0) console.log(out);
@@ -227,7 +239,7 @@ if (blocked) {
 // Scrub commit_exclude churn first, so a background rebuild does not block the clean (issues #62, #55).
 Bun.spawnSync([process.execPath, `${scriptDir}/scrub-commit-exclude.ts`, "--repo", worktreeRoot], { stdout: "inherit", stderr: "inherit" });
 
-const status = Bun.spawnSync(["git", "-C", worktreeRoot, "status", "--porcelain"], { stdout: "pipe", stderr: "inherit" });
+const status = Bun.spawnSync(["git", "-C", worktreeRoot, "status", "--porcelain", "--untracked-files=all"], { stdout: "pipe", stderr: "inherit" });
 if (status.exitCode !== 0) process.exit(status.exitCode ?? 1);
 const statusFiles = status.stdout.toString().replace(/\n+$/, "");
 if (statusFiles) {

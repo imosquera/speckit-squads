@@ -47,6 +47,7 @@ bun "$PROJECT_DIR/.specify/extensions/git/scripts/ts/clean.ts" --all            
 | verdict | meaning | cleaned by `--all` |
 | --- | --- | --- |
 | `landed` | `verify-landed.ts` proved the content is on the base | yes |
+| `no-work` | no commits past the base and no merged PR — a feature that has not started; "landed" by ancestry only, and cleaning it would close its open tracking issue | no |
 | `open-pr` | a PR is still open — deleting the branch closes it | no |
 | `closed-unmerged` | PR closed without merging; deleting throws the work away | no — needs a human |
 | `no-pr-unpushed` | no PR, commits exist only locally | no |
@@ -54,6 +55,7 @@ bun "$PROJECT_DIR/.specify/extensions/git/scripts/ts/clean.ts" --all            
 | `dirty` | uncommitted or untracked changes | no |
 | `in-use-by-another-session` | touched inside the live window (`SPECKIT_GIT_LIVE_WINDOW_MIN`, default 120) | no |
 | `main-worktree` / `current-worktree` | the primary checkout / where the command runs from | never |
+| `base-branch` | a secondary worktree with the base branch itself checked out — cleaning it would `branch -D` the base | never |
 | `unknown` | `gh` failed, the PR list was truncated, detached HEAD, locked, or the landed check could not answer | no |
 
 Precedence is top-down in the script header: structural refusals, then `dirty`, then recent activity, then an open PR, and only then `landed`. `--force` is **refused** with `--all`; a worktree the sweep declined is cleaned only by naming it (`--worktree <path>`), where `--force` keeps its single-target meaning. A worktree that just merged reads `in-use-by-another-session` until the window passes — re-run with `SPECKIT_GIT_LIVE_WINDOW_MIN=0` only when the user confirms no other session is using it.

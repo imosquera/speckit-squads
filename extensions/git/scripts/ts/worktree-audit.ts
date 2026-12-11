@@ -12,12 +12,14 @@
 // Only `landed` is safe to clean. The first rule that matches decides:
 //   main-worktree              the primary checkout
 //   current-worktree           where this command (or this script) is running from
+//   base-branch                the worktree has the base branch itself checked out
 //   unknown                    detached HEAD, locked, missing directory, unreadable status
 //   dirty                      uncommitted or untracked work outside commit_exclude
 //   in-use-by-another-session  touched inside the live window, or activity unreadable
 //   unknown                    gh could not list PRs (never read as "no PR")
 //   open-pr                    an open PR has this head branch
 //   unknown                    verify-landed.ts answered UNKNOWN or could not run
+//   no-work                    no commits past the base and no merged PR — nothing was ever done here
 //   landed                     verify-landed.ts proved the content is on the base
 //   closed-unmerged            PR closed without merging, content not on the base
 //   no-pr-unpushed             no PR, commits exist only locally
@@ -27,7 +29,7 @@
 // re-derives the content check. Read-only: no index refresh, one fetch in the primary.
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { commitExcludes } from "./git-common.ts";
+import { commitExcludes, resolveBaseRef } from "./git-common.ts";
 
 const USAGE = "Usage: worktree-audit.ts [--base <ref>] [--repo <dir>] [--no-fetch]";
 
@@ -78,14 +80,14 @@ interface Worktree {
   blocked: string;
 }
 
-// Paths are read whole from --porcelain: they contain spaces.
+// Paths are read whole from --porcelain -z: they contain spaces, and may contain newlines.
 function worktrees(): Worktree[] {
-  const list = git(repo, "worktree", "list", "--porcelain");
+  const list = git(repo, "worktree", "list", "--porcelain", "-z");
   if (!list.ok) die("git worktree list failed");
   const out: Worktree[] = [];
-  for (const block of list.out.split(/\n\n+/)) {
+  for (const block of list.out.split("\0\0")) {
     const wt: Worktree = { path: "", branch: "", blocked: "" };
-    for (const line of block.split("\n")) {
+    for (const line of block.split("\0")) {
       if (line.startsWith("worktree ")) wt.path = line.slice("worktree ".length);
       else if (line.startsWith("branch refs/heads/")) wt.branch = line.slice("branch refs/heads/".length);
       else if (line === "detached") wt.blocked ||= "detached HEAD — no branch to check";
@@ -101,15 +103,22 @@ const all = worktrees();
 const primary = all[0]?.path ?? die("git worktree list reported no worktrees");
 
 // Never a candidate: the checkout the command was started from, and the one this script lives in.
+let cwd: string;
+try {
+  cwd = process.cwd();
+} catch {
+  die("the current directory is unreadable — cannot tell which worktree this command runs from");
+}
 const here = new Set(
-  [process.cwd(), import.meta.dir].map((d) => git(d, "rev-parse", "--show-toplevel")).flatMap((r) => (r.ok ? [r.out] : [])),
+  [cwd, import.meta.dir].map((d) => git(d, "rev-parse", "--show-toplevel")).flatMap((r) => (r.ok ? [r.out] : [])),
 );
 
 // --- base: remote-tracking ref first, as verify-landed.ts resolves it ---
 const baseName = base || "main";
 const bare = baseName.replace(/^origin\//, "");
-if (doFetch && git(primary, "remote", "get-url", "origin").ok) git(primary, "fetch", "--quiet", "origin", bare);
-const baseRef = [`origin/${bare}`, baseName].find((c) => git(primary, "rev-parse", "--verify", "--quiet", `${c}^{commit}`).ok) ?? "";
+const baseRef = resolveBaseRef(primary, baseName, doFetch).ref ?? "";
+// The local branch the resolved base IS, when it is one (no remote, or --base refs/heads/x).
+const baseFull = baseRef ? git(primary, "rev-parse", "--symbolic-full-name", baseRef).out : "";
 
 // --- PRs: one listing. null = unknown, which is never "no PR". ---
 interface Pr {
@@ -176,16 +185,21 @@ function prFor(branch: string): Pr | null {
 // --- liveness: the idea of autopilot's worktree_touched() (preflight-issues.ts),
 // duplicated because extensions install independently and never import each other.
 // Newest of: the checkout's own git dir stamps, the branch reflog, the tip commit.
-// 0 = unreadable, which the caller treats as in use.
+// 0 = unreadable, which the caller treats as in use — and an unreadable git dir
+// is unreadable outright, never a fallback to commit age.
 function lastActivity(wt: Worktree): number {
   const stamps: number[] = [];
   const gitdir = git(wt.path, "rev-parse", "--absolute-git-dir");
-  if (gitdir.ok && gitdir.out) {
-    for (const p of [gitdir.out, ...["HEAD", "index", "logs/HEAD"].map((f) => `${gitdir.out}/${f}`)]) {
-      try {
-        stamps.push(Math.floor(statSync(p).mtimeMs / 1000));
-      } catch {}
-    }
+  if (!gitdir.ok || !gitdir.out) return 0;
+  try {
+    for (const f of ["", "/HEAD"]) stamps.push(Math.floor(statSync(gitdir.out + f).mtimeMs / 1000));
+  } catch {
+    return 0;
+  }
+  for (const f of ["index", "logs/HEAD"]) {
+    try {
+      stamps.push(Math.floor(statSync(`${gitdir.out}/${f}`).mtimeMs / 1000));
+    } catch {}
   }
   for (const flags of [["-g"], []]) {
     const t = git(wt.path, "log", ...flags, "-1", "--format=%ct", `refs/heads/${wt.branch}`).out;
@@ -227,7 +241,8 @@ for (const wt of all) {
   let dirty: boolean | null = null;
   if (readable) {
     const excludes = commitExcludes(wt.path).map((e) => `:(exclude)${e}`);
-    const st = git(wt.path, "status", "--porcelain", "--", ".", ...excludes);
+    // --untracked-files=all: status.showUntrackedFiles=no must not hide untracked work.
+    const st = git(wt.path, "status", "--porcelain", "--untracked-files=all", "--", ".", ...excludes);
     if (st.ok) dirty = st.out !== "";
   }
 
@@ -252,7 +267,9 @@ for (const wt of all) {
   const idleMin = touched ? Math.floor((Date.now() / 1000 - touched) / 60) : null;
   if (wt.path === primary) [verdict, reason] = ["main-worktree", "the primary checkout is never cleaned"];
   else if (here.has(wt.path)) [verdict, reason] = ["current-worktree", "this command is running from it"];
-  else if (wt.blocked || !judgeable) [verdict, reason] = ["unknown", wt.blocked || "worktree directory is missing or has no branch"];
+  else if (wt.branch && (wt.branch === bare || baseFull === `refs/heads/${wt.branch}`)) {
+    [verdict, reason] = ["base-branch", `'${wt.branch}' is the base itself — there is nothing for it to have landed on`];
+  } else if (wt.blocked || !judgeable) [verdict, reason] = ["unknown", wt.blocked || "worktree directory is missing or has no branch"];
   else if (dirty === null) [verdict, reason] = ["unknown", "git status failed — cannot tell whether it holds uncommitted work"];
   else if (dirty) [verdict, reason] = ["dirty", "uncommitted or untracked changes"];
   else if (idleMin === null) [verdict, reason] = ["in-use-by-another-session", "last activity unreadable — assumed in use"];
@@ -263,7 +280,10 @@ for (const wt of all) {
   else if (pr?.state === "OPEN") [verdict, reason] = ["open-pr", `PR #${pr.number} is open — deleting the branch would close it`];
   else if (prsTruncated) [verdict, reason] = ["unknown", `PR search truncated at ${PR_LIMIT} — cannot tell whether a PR is open`];
   else if (landed === null) [verdict, reason] = ["unknown", `verify-landed.ts could not prove anything against ${baseName}`];
-  else if (landed) [verdict, reason] = ["landed", `content is on ${baseRef || baseName}${pr ? ` (PR #${pr.number} ${pr.state.toLowerCase()})` : ""}`];
+  else if (ahead === null) [verdict, reason] = ["unknown", `cannot count commits past ${baseName}`];
+  else if (ahead === 0 && pr?.state !== "MERGED") {
+    [verdict, reason] = ["no-work", `no commits past ${baseRef} and no merged PR — a feature that has not started, not one that landed`];
+  } else if (landed) [verdict, reason] = ["landed", `content is on ${baseRef || baseName}${pr ? ` (PR #${pr.number} ${pr.state.toLowerCase()})` : ""}`];
   else if (pr?.state === "CLOSED") [verdict, reason] = ["closed-unmerged", `PR #${pr.number} was closed without merging — deleting throws the work away`];
   else if (pr === null && unpushed !== 0) [verdict, reason] = ["no-pr-unpushed", `no PR and ${unpushed ?? "an unknown number of"} commit(s) exist only locally`];
   else [verdict, reason] = ["unlanded", `${pr ? `PR #${pr.number} ${pr.state.toLowerCase()}` : "pushed, no PR"}, but the branch holds content ${baseRef || baseName} lacks`];

@@ -53,6 +53,8 @@ mkdirSync(R);
 git(R, "init", "-q", "-b", "main");
 git(R, "config", "user.email", "t@t");
 git(R, "config", "user.name", "t");
+// A user setting that hides untracked files from a plain `git status`: the dirty checks must not obey it.
+git(R, "config", "status.showUntrackedFiles", "no");
 cpSync(SRC, `${R}/ext/scripts/ts`, { recursive: true });
 commitAll(R, "base");
 Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", ORIGIN]);
@@ -61,9 +63,10 @@ git(R, "push", "-q", "origin", "main");
 
 // One worktree per branch, each with one commit in its own file.
 const wt = (name: string) => `${TMP}/wts/${name}`;
-function addWorktree(name: string, dir = name, push = true): string {
+function addWorktree(name: string, dir = name, push = true, work = true): string {
   const p = wt(dir);
   git(R, "worktree", "add", "-q", "-b", name, p, "main");
+  if (!work) return p;
   write(`${p}/${name}.txt`, "work");
   commitAll(p, `${name} work`);
   if (push) git(p, "push", "-q", "origin", name);
@@ -78,13 +81,19 @@ const LOCAL = addWorktree("local", "local", false);
 const DIRTY = addWorktree("dirty");
 const LATE = addWorktree("late");
 const DETACHED = addWorktree("detached");
-for (const b of ["landed", "open", "dirty", "late", "detached"]) squash(b);
+const LOCKED = addWorktree("locked");
+const BADINDEX = addWorktree("badindex");
+// A fresh /speckit-git-feature worktree: no commits yet. Ancestry alone calls it LANDED.
+const EMPTY = addWorktree("empty", "empty", false, false);
+for (const b of ["landed", "open", "dirty", "late", "detached", "locked", "badindex"]) squash(b);
 git(R, "push", "-q", "origin", "main");
 write(`${DIRTY}/scratch.txt`, "uncommitted");
 write(`${LATE}/after-merge.txt`, "stranded");
 commitAll(LATE, "pushed after the squash");
 git(LATE, "push", "-q", "origin", "late");
 git(DETACHED, "checkout", "-q", "--detach");
+git(R, "worktree", "lock", LOCKED);
+writeFileSync(`${R}/.git/worktrees/badindex/index`, "not an index");
 
 const pr = (number: number, headRefName: string, state: string, isCrossRepository = false) => ({
   number,
@@ -101,6 +110,8 @@ const REAL_PRS = [
   pr(5, "late", "MERGED"),
   pr(6, "local", "OPEN", true), // a fork's same-named branch: must not bind
   pr(7, "open", "MERGED"), // an earlier merged PR never outranks the open one
+  pr(8, "locked", "MERGED"),
+  pr(9, "badindex", "MERGED"),
 ];
 const setPrs = (list: object[]) => writeFileSync(PRS, JSON.stringify(list));
 setPrs(REAL_PRS);
@@ -123,7 +134,7 @@ function exec(cmd: string[], o: Opts = {}): void {
 }
 type Rec = Record<string, string | number | boolean | null>;
 function audit(o: Opts = {}, ...args: string[]): Map<string, Rec> {
-  exec(["bun", `${R}/ext/scripts/ts/worktree-audit.ts`, ...args], o);
+  exec(["bun", `${o.cwd && existsSync(`${o.cwd}/.git/HEAD`) ? o.cwd : R}/ext/scripts/ts/worktree-audit.ts`, ...args], o);
   const m = new Map<string, Rec>();
   if (RC !== 0) return m;
   for (const line of OUT.split("\n")) {
@@ -133,7 +144,7 @@ function audit(o: Opts = {}, ...args: string[]): Map<string, Rec> {
   return m;
 }
 const clean = (o: Opts, ...args: string[]) => exec(["bun", `${R}/ext/scripts/ts/clean.ts`, ...args], o);
-const CANDIDATES = [LANDED, OPEN, CLOSED, LOCAL, DIRTY, LATE, DETACHED];
+const CANDIDATES = [LANDED, OPEN, CLOSED, LOCAL, DIRTY, LATE, DETACHED, LOCKED, BADINDEX, EMPTY];
 const allPresent = (what: string) => {
   for (const p of CANDIDATES) check(what, `left ${p.slice(TMP.length + 5)} alone`, true, existsSync(p));
 };
@@ -142,7 +153,7 @@ try {
   console.log("1. one record per worktree, each verdict");
   let a = audit();
   check("audit", "exit code", 0, RC);
-  check("audit", "record count", 8, a.size);
+  check("audit", "record count", 11, a.size);
   check("main", "verdict", "main-worktree", a.get(R)?.verdict);
   check("landed", "verdict (path with a space read whole)", "landed", a.get(LANDED)?.verdict);
   check("landed", "landedOnBase", true, a.get(LANDED)?.landedOnBase);
@@ -160,10 +171,17 @@ try {
   check("local", "verdict (fork PR of the same name does not bind)", "no-pr-unpushed", a.get(LOCAL)?.verdict);
   check("local", "pr", null, a.get(LOCAL)?.pr);
   check("local", "unpushed", 1, a.get(LOCAL)?.unpushed);
-  check("dirty", "verdict (dirty beats content on base)", "dirty", a.get(DIRTY)?.verdict);
+  check("dirty", "verdict (untracked file, showUntrackedFiles=no, content on base)", "dirty", a.get(DIRTY)?.verdict);
   check("dirty", "dirty", true, a.get(DIRTY)?.dirty);
   check("late", "verdict (merged PR, commit after the squash)", "unlanded", a.get(LATE)?.verdict);
   check("detached", "verdict", "unknown", a.get(DETACHED)?.verdict);
+  check("locked", "verdict", "unknown", a.get(LOCKED)?.verdict);
+  check("locked", "landedOnBase (only the lock holds it back)", true, a.get(LOCKED)?.landedOnBase);
+  check("badindex", "dirty is unknown when status cannot run", null, a.get(BADINDEX)?.dirty);
+  check("badindex", "verdict", "unknown", a.get(BADINDEX)?.verdict);
+  check("empty", "landedOnBase (ancestry says landed)", true, a.get(EMPTY)?.landedOnBase);
+  check("empty", "ahead", 0, a.get(EMPTY)?.ahead);
+  check("empty", "verdict (a feature not started is not a feature landed)", "no-work", a.get(EMPTY)?.verdict);
 
   console.log("2. the worktree the command runs from is never a candidate");
   a = audit({ cwd: LANDED }, "--repo", R);
@@ -214,13 +232,13 @@ try {
   clean({}, "--all", "--dry-run");
   check("dry-run", "exit code", 0, RC);
   contains("dry-run", `would clean ${LANDED}`, OUT);
-  contains("dry-run", "1 would be cleaned, 7 declined", OUT);
+  contains("dry-run", "1 would be cleaned, 10 declined", OUT);
   allPresent("dry-run");
 
   console.log("10. clean.ts --all with gh failing cleans nothing");
   clean({ env: { FAKE_GH_RC: "1" } }, "--all");
   check("all-gh-fail", "exit code", 0, RC);
-  contains("all-gh-fail", "cleaned 0, failed 0, declined 8", OUT);
+  contains("all-gh-fail", "cleaned 0, failed 0, declined 11", OUT);
   allPresent("all-gh-fail");
 
   console.log("11. clean.ts --all started from the landed worktree does not delete it");
@@ -228,7 +246,56 @@ try {
   contains("all-from-landed", "current-worktree", OUT);
   allPresent("all-from-landed");
 
-  console.log("12. clean.ts --all cleans the landed worktree and only that one");
+  console.log("12. the per-worktree clean re-runs the gate and carries no --force, whatever the audit said");
+  // A lying audit: every candidate is 'landed'. The single-target path must still refuse
+  // the unlanded branch, and the one whose only unlanded work is an untracked file.
+  const AUDIT = `${R}/ext/scripts/ts/worktree-audit.ts`;
+  writeFileSync(
+    AUDIT,
+    `for (const [path, branch] of ${JSON.stringify([[CLOSED, "closed"], [DIRTY, "dirty"], [LOCAL, "local"]])})
+  console.log(JSON.stringify({ path, branch, verdict: "landed", reason: "stub" }));\n`,
+  );
+  clean({}, "--all");
+  check("lying-audit", "exit code", 1, RC);
+  contains("lying-audit", "cleaned 0, failed 3, declined 0", OUT);
+  contains("lying-audit", "refusing to discard uncommitted changes", OUT);
+  contains("lying-audit", "its work is not provably on main", OUT);
+  allPresent("lying-audit");
+  for (const b of ["closed", "dirty", "local"]) check("lying-audit", `kept branch ${b}`, true, git(R, "show-ref", "--verify", "--quiet", `refs/heads/${b}`));
+  writeFileSync(AUDIT, "this is not an audit");
+  clean({}, "--all");
+  check("broken-audit", "exit code", 1, RC);
+  allPresent("broken-audit");
+  git(R, "checkout", "-q", "--", "ext/scripts/ts/worktree-audit.ts");
+
+  console.log("13. a worktree on the base branch is never swept (primary on another branch, no remote)");
+  const R2 = `${TMP}/repo2`;
+  const MAINWT = `${TMP}/wts/repo2-main`;
+  mkdirSync(R2);
+  git(R2, "init", "-q", "-b", "main");
+  git(R2, "config", "user.email", "t@t");
+  git(R2, "config", "user.name", "t");
+  cpSync(SRC, `${R2}/ext/scripts/ts`, { recursive: true });
+  commitAll(R2, "base");
+  git(R2, "checkout", "-q", "-b", "dev");
+  git(R2, "worktree", "add", "-q", MAINWT, "main");
+  write(`${MAINWT}/main-only.txt`, "exists nowhere else");
+  commitAll(MAINWT, "main-only commit");
+  const mainSha = Bun.spawnSync(["git", "-C", R2, "rev-parse", "main"]).stdout.toString().trim();
+  const NOPRS = `${TMP}/no-prs.json`;
+  writeFileSync(NOPRS, "[]");
+  const o2 = { cwd: R2, env: { FAKE_GH_JSON: NOPRS } };
+  a = audit(o2);
+  check("base-branch", "verdict", "base-branch", a.get(MAINWT)?.verdict);
+  a = audit(o2, "--base", "refs/heads/main");
+  check("base-branch", "verdict when the base is spelled as a full ref", "base-branch", a.get(MAINWT)?.verdict);
+  exec(["bun", `${R2}/ext/scripts/ts/clean.ts`, "--all"], o2);
+  check("base-branch", "exit code", 0, RC);
+  contains("base-branch", "cleaned 0, failed 0, declined 2", OUT);
+  check("base-branch", "worktree survives", true, existsSync(MAINWT));
+  check("base-branch", "main still holds its commit", mainSha, Bun.spawnSync(["git", "-C", R2, "rev-parse", "--verify", "--quiet", "refs/heads/main"]).stdout.toString().trim());
+
+  console.log("14. clean.ts --all cleans the landed worktree and only that one");
   clean({}, "--all");
   check("all", "exit code", 0, RC);
   check("all", "landed worktree removed", false, existsSync(LANDED));
@@ -240,13 +307,16 @@ try {
     [DIRTY, "dirty"],
     [LATE, "unlanded"],
     [DETACHED, "unknown"],
+    [LOCKED, "unknown"],
+    [BADINDEX, "unknown"],
+    [EMPTY, "no-work"],
   ] as const) {
     check("all", `kept ${v} worktree`, true, existsSync(p));
     contains("all", `declined ${p} `, OUT);
     contains("all", `: ${v} — `, OUT);
   }
-  for (const b of ["open", "closed", "local", "dirty", "late"]) check("all", `kept branch ${b}`, true, git(R, "show-ref", "--verify", "--quiet", `refs/heads/${b}`));
-  contains("all", "cleaned 1, failed 0, declined 7", OUT);
+  for (const b of ["open", "closed", "local", "dirty", "late", "locked", "badindex", "empty"]) check("all", `kept branch ${b}`, true, git(R, "show-ref", "--verify", "--quiet", `refs/heads/${b}`));
+  contains("all", "cleaned 1, failed 0, declined 10", OUT);
 } finally {
   rmSync(TMP, { recursive: true, force: true });
 }

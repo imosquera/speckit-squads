@@ -29,9 +29,10 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-### 0. cd into the feature's worktree (MANDATORY — Principle VII)
+### 0. cd into the feature's worktree (MANDATORY — Feature-Work Isolation)
 
-Per BeadBits Constitution v2.3.0 Principle VII (Feature-Work Isolation),
+Per the project constitution's Feature-Work Isolation principle
+(`.specify/memory/constitution.md`),
 /speckit-implement MUST execute with the agent's cwd set to the feature's worktree.
 This step runs BEFORE any filesystem write performed by the rest of this
 outline.
@@ -56,7 +57,7 @@ outline.
 3. If no worktree matches the current branch:
    Emit a single-sentence warning:
    "This feature has no dedicated worktree (it is checked out in the main
-   working tree). Proceeding in the current cwd; Principle VII isolation is
+   working tree). Proceeding in the current cwd; Feature-Work Isolation is
    not enforced for this invocation."
    Then proceed in the current cwd. Skip steps 4–6.
 
@@ -64,7 +65,7 @@ outline.
    The recorded path is machine-local (e.g. created in another clone or by
    another author) and is meaningless here. Emit a single-sentence warning:
    "Recorded worktree_path '<WT>' does not exist on disk (likely a path from
-   another clone). Proceeding in the current cwd; Principle VII isolation is
+   another clone). Proceeding in the current cwd; Feature-Work Isolation is
    not enforced for this invocation."
    Then proceed in the current cwd. Skip steps 5–6.
 
@@ -79,7 +80,7 @@ outline.
    (absolute-path file writers) as a substitute — the cd MUST appear
    in the session log for post-hoc isolation auditing.
 
-### End cd-block (Principle VII enforcement complete)
+### End cd-block (Feature-Work Isolation enforcement complete)
 
 ### Core Flow
 
@@ -89,11 +90,11 @@ required.
 
 {CORE_TEMPLATE}
 
-## Constitution v2.3.0 Principle VII compliance note
+## Feature-Work Isolation compliance note
 
-This preset override exists specifically to close the resume-case gap left by PR #21
-for `/speckit-implement`. The substantive operational behaviour it adds beyond the stock
-`speckit-implement` skill is:
+This preset exists to cover the resume case for `/speckit-implement`: a session that
+starts outside the feature's worktree. The substantive operational behaviour it adds
+beyond the stock `speckit-implement` skill is:
 
 1. Resolving the feature's worktree from `git worktree list` by the current branch.
 2. `cd`-ing into that path before any filesystem write performed by the implement outline.
@@ -105,12 +106,5 @@ that field was a machine-local absolute path committed to `.specify/feature.json
 fresh clone aborted on a path it could never have, and a fresh worktree inherited the
 previous feature's path outright (issue #33).
 
-This override SUPERSEDES the in-skill worktree-resolution block previously added in
-commit fee6cf3, which auto-created worktrees from the branch name. A missing worktree
-directory degrades to the current cwd rather than erroring, so implementation stays
-portable across clones.
-
-The cd-block at `### 0.` is byte-identical across all four feature-scoped command
-overrides (`/speckit-clarify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-implement`)
-modulo the slash-command substitution; this is enforced by SC-002 in
-`specs/022-worktree-isolation-resume/quickstart.md`.
+This preset never creates a worktree. A missing worktree directory degrades to the
+current cwd rather than erroring, so implementation stays portable across clones.

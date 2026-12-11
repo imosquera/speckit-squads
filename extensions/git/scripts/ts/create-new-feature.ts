@@ -401,7 +401,7 @@ if (!dryRun) {
   err(`# To persist: export SPECIFY_FEATURE=${shq(branchName)}`);
   if (worktreePath) {
     err(`# Worktree created at: ${worktreePath}`);
-    err(`# NEXT STEP (Constitution v2.3.0 Principle VII): cd ${shq(worktreePath)}`);
+    err(`# NEXT STEP: cd ${shq(worktreePath)}`);
   }
   if (issueUrl) err(`# Linked GitHub issue: ${issueUrl}`);
 }
@@ -422,6 +422,6 @@ if (jsonMode) {
   if (issueUrl) console.log(`ISSUE_URL: ${issueUrl}`);
   if (!dryRun) {
     console.log(`# To persist in your shell: export SPECIFY_FEATURE=${shq(branchName)}`);
-    if (worktreePath) console.log(`# NEXT STEP (Constitution v2.3.0 Principle VII): cd ${shq(worktreePath)}`);
+    if (worktreePath) console.log(`# NEXT STEP: cd ${shq(worktreePath)}`);
   }
 }

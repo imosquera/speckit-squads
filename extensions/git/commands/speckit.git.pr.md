@@ -12,12 +12,23 @@ Designed to be invoked as the `after_implement` hook (alongside the existing aut
 
 ## Arguments
 
-`/speckit-git-pr [base_branch] [--draft]`
+`/speckit-git-pr [base_branch] [--draft] [--title <t>] [--body-file <path>]`
 
 - `base_branch` — defaults to `main`.
 - `--draft` — **draft handoff mode**: open the PR as a draft *and* skip the
   `/speckit-archive-feature` pre-step. Use this whenever a human still has to review
   before the work is considered delivered — notably every `/speckit-autopilot-run`.
+- `--title <t>` — use `<t>` in place of the spec H1. The `#N: ` prefix is still
+  added when a `source_issue` is linked and `<t>` does not already carry it; the
+  squashed commit subject uses the same string.
+- `--body-file <path>` — use the file's text in place of the generated
+  description (the `Spec:` pointer lines). `Closes #N` is still appended unless
+  the text already closes that issue (`Closes`/`Fixes`/`Resolves #N`), and the
+  agent-session footer is still appended. The path is read relative to the cwd;
+  an unreadable file is an error before anything is pushed or created.
+
+Pass both in the one call rather than following up with `gh pr edit`. On a PR
+that already exists they update it (`gh pr edit`), and only the ones passed.
 
 ## Pre-Execution (Mandatory)
 
@@ -36,15 +47,15 @@ If a command that is supposed to run is unavailable or fails, stop and return an
 1. Run mandatory pre-execution commands:
    - `/speckit-archive-feature` (skipped in `--draft` mode)
    - `/speckit-git-commit`
-2. Verify `gh` is installed and the cwd is a git repo on a non-default branch.
+2. Verify `gh` is installed and the cwd is a git repo on a non-default branch. The repository is the **cwd's** (`git rev-parse --show-toplevel`), so a call from a feature worktree opens that worktree's PR even when the script path points into the main checkout; the script's own location is used only outside a repository.
 3. Resolve the feature:
    - The feature directory is derived from the current branch (`specs/<branch>`, honouring `SPECIFY_FEATURE_DIRECTORY`/`SPECIFY_FEATURE`) → used to derive the PR title from the spec's H1 and to mention spec/plan/tasks paths in the PR body.
    - When a `source_issue` is present the title is prefixed `#N: `, so the PR reads as the delivery of that issue in a list view. A prefix, not a trailing `(#N)` — GitHub appends `(#<pr>)` to the subject itself on a squash merge, and a title carrying both would read as two PR numbers. Double-prefixing is guarded, so a spec H1 that already names the issue is left alone. The squashed commit subject uses the same string, keeping commit and PR titles identical.
    - `source_issue` is read from `.specify/feature.json` — the only field read from it — or recovered from the worktree's sidecar when core Spec Kit's `setup-plan` overwrote the file (issue #78) → if present and numeric, append `Closes #N` to the PR body. If the sidecar says this worktree was linked and the issue cannot be recovered, the command stops rather than opening a PR that closes nothing.
-4. If `squash_before_pr: true` in `git-config.yml`, squash every commit between `merge-base(HEAD, <base>)` and `HEAD` into a single commit (title from the spec H1, body listing the original commit subjects). Aborts if the working tree has uncommitted changes.
+4. If `squash_before_pr: true` in `git-config.yml`, squash every commit between `merge-base(HEAD, origin/<base>)` and `HEAD` into a single commit (title from the spec H1 or `--title`, body listing the original commit subjects). The base is fetched first and the remote-tracking ref wins; the local `<base>` is used only when origin has no copy — a local base behind origin would fold the base's own commits into the squash (issue #124). A failed fetch warns and continues on the copy already here. Aborts if the working tree has uncommitted changes.
 5. If the branch isn't yet on `origin`, push it (`git push -u origin <branch>`). If it was already pushed and a squash happened, force-push with `--force-with-lease`.
-6. If a PR already exists for the branch, print its URL and exit. In `--draft` mode, if that existing PR is *not* a draft, also print a warning naming `gh pr ready <url> --undo` — the script does not mutate a PR it did not create.
-7. Otherwise, run `gh pr create --base <base> --head <branch> --title <derived> --body <derived>`, adding `--draft` in draft mode. The draft flag is passed to `gh pr create` directly — never create a mergeable PR and convert it afterwards with `gh pr ready --undo`.
+6. If a PR already exists for the branch, print its URL and exit. In `--draft` mode, if that existing PR is *not* a draft, also print a warning naming `gh pr ready <url> --undo` — the script does not change the draft state of a PR it did not create. `--title`/`--body-file` are applied to it with `gh pr edit`; without them its title and body are left alone.
+7. Otherwise, run `gh pr create --base <base> --head <branch> --title <derived or --title> --body <derived or --body-file>`, adding `--draft` in draft mode. The draft flag is passed to `gh pr create` directly — never create a mergeable PR and convert it afterwards with `gh pr ready --undo`.
 8. Copy the source issue's labels onto the PR with `gh pr edit --add-label` (also on the already-exists path in step 6, so a re-run backfills them). Skipped when there is no `source_issue` or `pr_copy_labels: false`. Never `gh pr create --label`: `gh` rejects the whole create call if any label is unknown to the repo, which would lose the PR over a cosmetic failure — applied afterwards it degrades to a warning, matching `label-issue.ts`'s rule that label failures are warnings, never errors. `autopilot:*` is always filtered out; those labels are picker run-state (`claimed`/`blocked`), not a description of the change, and `autopilot:blocked` on a PR that exists because the work got done would be a lie.
 
 ## Agent session footer
@@ -66,7 +77,7 @@ Every value is read from the environment or from `git config` by the script. **D
 
 Run the script:
 
-- **Bash**: `bun .specify/extensions/git/scripts/ts/create-pr.ts [base_branch] [--draft]`
+- **Bash**: `bun .specify/extensions/git/scripts/ts/create-pr.ts [base_branch] [--draft] [--title <t>] [--body-file <path>]`
 
 Default `base_branch` is `main`. Pass an alternative as the first argument if needed.
 `--draft` may appear in either position. The script owns the draft flag on
@@ -95,7 +106,8 @@ says to merge as usual.
 ## Graceful Degradation
 
 - If `/speckit-archive-feature` (non-draft mode only) or `/speckit-git-commit` is unavailable or fails: error and stop before PR creation.
-- If an unknown option or a second positional argument is passed: error with the usage line and stop.
+- If an unknown option or a second positional argument is passed, or `--title`/`--body-file` has no value: error with the usage line and stop.
+- If `--body-file` cannot be read: error and stop before anything is pushed or created.
 - In `--draft` mode with a pre-existing non-draft PR: warn with the `gh pr ready --undo` hint and exit successfully; the existing PR is left untouched.
 - If `gh` is missing: error with install hint.
 - If the current branch equals the base branch: refuse.

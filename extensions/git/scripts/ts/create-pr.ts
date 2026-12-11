@@ -5,21 +5,46 @@
 // `Closes #N`, and the issue's labels (minus autopilot:*) are copied onto the
 // PR unless `pr_copy_labels: false`.
 //
-// Usage: create-pr.ts [base_branch] [--draft]
+// Usage: create-pr.ts [base_branch] [--draft] [--title <t>] [--body-file <path>]
 //   base_branch defaults to "main". --draft opens it as a draft directly
 //   (gh pr create --draft), never create-then-convert (issue #28).
+//   --title replaces the spec H1 (the `#N: ` prefix still applies); --body-file
+//   replaces the generated description, and `Closes #N` plus the session footer
+//   are still appended. Both also update a PR that already exists (issue #124).
 // Status lines go to stderr; stdout stays empty.
 import { readFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { commitExcludes, resolveFeature, sourceIssueSidecar } from "./git-common.ts";
+import { commitExcludes, resolveBaseRef, resolveFeature, sourceIssueSidecar } from "./git-common.ts";
 
+const USAGE = "[specify] Usage: create-pr.ts [base_branch] [--draft] [--title <t>] [--body-file <path>]";
 let baseBranch = "";
 let draft = false;
-for (const a of process.argv.slice(2)) {
+let titleArg = "";
+let bodyArg: string | null = null;
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i] ?? "";
   if (a === "--draft") draft = true;
-  else if (a.startsWith("-")) {
+  else if (a === "--title" || a === "--body-file") {
+    const v = argv[++i];
+    if (!v) {
+      console.error(`[specify] Error: ${a} needs a value`);
+      console.error(USAGE);
+      process.exit(1);
+    }
+    if (a === "--title") titleArg = v;
+    else {
+      // Read here: before the chdir below, and before anything is pushed or created.
+      try {
+        bodyArg = readFileSync(v, "utf8").replace(/\s+$/, "");
+      } catch {
+        console.error(`[specify] Error: cannot read --body-file: ${v}`);
+        process.exit(1);
+      }
+    }
+  } else if (a.startsWith("-")) {
     console.error(`[specify] Error: unknown option: ${a}`);
-    console.error("[specify] Usage: create-pr.ts [base_branch] [--draft]");
+    console.error(USAGE);
     process.exit(1);
   } else {
     if (baseBranch) {
@@ -52,9 +77,6 @@ function findProjectRoot(dir: string): string | null {
   return null;
 }
 
-const root = findProjectRoot(import.meta.dir) ?? process.cwd();
-process.chdir(root);
-
 type Run = { ok: boolean; out: string; both: string };
 function run(cmd: string[]): Run {
   const r = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" });
@@ -78,6 +100,12 @@ if (!Bun.which("gh")) {
   console.error("[specify] Error: gh CLI not found; install https://cli.github.com/");
   process.exit(1);
 }
+// The caller's checkout, not the script's: run from a feature worktree through
+// the main checkout's path, the script location is `main` (issue #124).
+const top = git("rev-parse", "--show-toplevel");
+const root = (top.ok && top.out) || findProjectRoot(import.meta.dir) || process.cwd();
+process.chdir(root);
+
 if (!git("rev-parse", "--is-inside-work-tree").ok) {
   console.error("[specify] Error: not inside a git repository");
   process.exit(1);
@@ -107,8 +135,8 @@ if (!hasIssue) {
   }
 }
 
-let title = "";
-if (featureDir) {
+let title = titleArg;
+if (!title && featureDir) {
   const spec = readText(`${root}/${featureDir}/spec.md`);
   const h1 = spec?.split("\n").find((l) => /^#\s*Feature Specification:/.test(l));
   if (h1) title = h1.replace(/^#\s*Feature Specification:\s*/, "");
@@ -117,10 +145,13 @@ title ||= currentBranch;
 // Prefix, not a trailing `(#N)`: GitHub appends `(#<pr>)` on squash. Never double-prefix.
 if (hasIssue && !new RegExp(`^#${sourceIssue}([^0-9]|$)`).test(title)) title = `#${sourceIssue}: ${title}`;
 
-let body = featureDir
+let body = bodyArg ?? (featureDir
   ? `Spec: \`${featureDir}/spec.md\`\n\nSee plan, tasks, and quickstart under \`${featureDir}/\`.`
-  : `See branch \`${currentBranch}\`.`;
-if (hasIssue) body += `\n\nCloses #${sourceIssue}`;
+  : `See branch \`${currentBranch}\`.`);
+// A supplied body keeps the linkage (issue #78) unless it already closes the issue itself.
+if (hasIssue && !new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?\\s+#${sourceIssue}\\b`, "i").test(body)) {
+  body += `\n\nCloses #${sourceIssue}`;
+}
 
 const configText = readText(`${root}/.specify/extensions/git/git-config.yml`);
 // One scalar from git-config.yml, whitespace-stripped and lowercased; "" when absent.
@@ -156,11 +187,10 @@ if (configScalar("pr_session_footer") !== "false" && sessionId) {
   if (bridge) body += `\n- Web: https://claude.ai/code/${bridge}`;
 }
 
-function ensureBaseLocal(): boolean {
-  if (git("rev-parse", "--verify", baseBranch).ok) return true;
-  if (!git("ls-remote", "--exit-code", "--heads", "origin", baseBranch).ok) return false;
-  return git("fetch", "origin", `${baseBranch}:${baseBranch}`).ok || git("fetch", "origin", baseBranch).ok;
-}
+// origin/<base> freshly fetched, the local branch only without a remote copy:
+// a local base behind origin puts the base's own commits into the squash (issue #124).
+const { ref: baseRef, fetchFailed } = resolveBaseRef(root, baseBranch, true);
+if (fetchFailed) console.error(`[specify] Warning: could not fetch ${baseBranch} from origin; ${baseRef ?? baseBranch} may be stale`);
 
 // (a) Working tree: the shared handler (issues #55, #62).
 Bun.spawnSync([process.execPath, `${import.meta.dir}/scrub-commit-exclude.ts`, "--repo", root], { stdout: "inherit", stderr: "inherit" });
@@ -168,13 +198,12 @@ Bun.spawnSync([process.execPath, `${import.meta.dir}/scrub-commit-exclude.ts`, "
 // (b) History: an excluded path committed on the branch is reset to the base,
 // removed from the index first so branch-ADDED files under it go too.
 {
-  const baseOk = ensureBaseLocal();
   let resetAny = false;
   for (const ex of commitExcludes(root)) {
-    if (baseOk && !git("diff", "--quiet", `${baseBranch}...HEAD`, "--", ex).ok) {
+    if (baseRef && !git("diff", "--quiet", `${baseRef}...HEAD`, "--", ex).ok) {
       console.error(`[specify] Excluded artifact diverges from ${baseBranch}; resetting: ${ex}`);
       git("rm", "-rq", "--cached", "--ignore-unmatch", "--", ex);
-      git("checkout", baseBranch, "--", ex);
+      git("checkout", baseRef, "--", ex);
       resetAny = true;
     }
   }
@@ -186,10 +215,8 @@ Bun.spawnSync([process.execPath, `${import.meta.dir}/scrub-commit-exclude.ts`, "
 }
 
 if (squash) {
-  ensureBaseLocal();
-  let mb = git("merge-base", "HEAD", baseBranch);
-  if (!mb.ok) mb = git("merge-base", "HEAD", `origin/${baseBranch}`);
-  const mergeBase = mb.ok ? mb.out : "";
+  const mb = baseRef ? git("merge-base", "HEAD", baseRef) : null;
+  const mergeBase = mb?.ok ? mb.out : "";
   if (!mergeBase) {
     console.error(`[specify] Error: cannot compute merge-base with ${baseBranch}; aborting squash`);
     process.exit(1);
@@ -223,6 +250,14 @@ if (gh("pr", "view", currentBranch).ok) {
   const url = gh("pr", "view", currentBranch, "--json", "url", "-q", ".url").out;
   if (draft && gh("pr", "view", currentBranch, "--json", "isDraft", "-q", ".isDraft").out === "false") {
     console.error(`[specify] Warning: existing PR is not a draft; convert it with \`gh pr ready ${url} --undo\``);
+  }
+  // Only what was asked for: a generated title/body never overwrites an existing PR's.
+  if (titleArg || bodyArg !== null) {
+    const edit = ["gh", "pr", "edit", currentBranch];
+    if (titleArg) edit.push("--title", title);
+    if (bodyArg !== null) edit.push("--body", body);
+    must(edit, "ignore");
+    console.error(`[specify] Updated the existing PR's ${[titleArg && "title", bodyArg !== null && "body"].filter(Boolean).join(" and ")}`);
   }
   syncPrLabels(currentBranch);
   console.error(`[OK] PR already exists: ${url}`);

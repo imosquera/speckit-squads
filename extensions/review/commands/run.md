@@ -264,7 +264,8 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
       no macOS toolchain or simulator to run them, say that too — an unbuildable
       baseline cannot judge a cut.
    2. **Snapshot before editing.** Copy every file you are about to cut to a scratch
-      directory first. Never revert with `git checkout`/`git restore`: in Modes A/B the
+      directory first, as `<snapshot>/<its path relative to repo_root>` (8a reads it).
+      Never revert with `git checkout`/`git restore`: in Modes A/B the
       working tree holds uncommitted work, and restoring from git would erase it.
    3. **Apply** every finding marked `behaviour-preserving: yes` whose target is in
       scope. **Never** cut, whatever a finding says: trust-boundary parsing or
@@ -279,6 +280,89 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
       count of the same files now (`wc -l`), summed across cut files.
 
    Cuts are left **uncommitted** in `<repo_root>`; committing is the caller's step.
+
+   **8a. Review the fix delta — once.**
+
+   The reviewers read the change as it stood *before* step 8 edited it, so nothing
+   has read what the fixes themselves did. A fix is new code that no reviewer saw:
+   one disabled a sheet's Close button while a write was in flight, and offline the
+   write never returned, so the user could not leave the sheet (issue #127). After
+   the last fix, run **one** review of only what the fixes changed.
+
+   **A fix is any edit made on this review's findings** — the cuts above, and any
+   finding you (or the caller driving this review, e.g. an unattended pipeline that
+   applies the clear correctness fixes itself) fix afterwards in the same run. All
+   of them follow step 8's snapshot rule and share its snapshot directory: copy a
+   file to `<snapshot>/<its path relative to repo_root>` before its **first** edit
+   and never overwrite a snapshot that exists, so the snapshot stays the file *as
+   the reviewers read it*. When more fixes will follow the cuts, hold this pass
+   until after the last one — it runs once per review, not once per batch.
+
+   **The scope is the snapshot against the files as they stand** — not a commit
+   range: fixes are uncommitted in every mode, and no commit is made to create one.
+
+   ```bash
+   SNAP="<snapshot>"; ROOT="<repo_root>"   # both absolute
+   (cd "$SNAP" && find . -type f) | sed 's|^\./||' | while IFS= read -r f; do
+     cmp -s "$SNAP/$f" "$ROOT/$f" || printf '%s\n' "$f"
+   done
+   ```
+
+   Each path printed is a file a fix changed (a file restored in step 8.4 is
+   identical again and drops out by itself; one a fix deleted prints too — mark it
+   `(deleted)`). A file a fix **created** has no snapshot: add it by hand, marked
+   `(new)`. Drop `graphify-out/` as in step 4. That list is the delta scope.
+
+   **Skip the pass — and say which reason applied in the report — when:**
+   - `--no-fix` or a report-only review: nothing was fixed;
+   - Mode C with `checkout: none`: nothing is ever fixed there;
+   - the list is empty, or holds only prose (Markdown/docs) — no fix changed code.
+
+   Otherwise split the list into **file-disjoint areas** — files that call or
+   import each other, or share a directory, go in one area; no file is in two —
+   and launch one reviewer per area, in parallel. A handful of files is one area.
+   This is not an aspect: it has no config toggle and no reviewer command, and it
+   is not reported as one. Each prompt **MUST** open with:
+
+   ```
+   Delta review scope — do not infer it, do not use your inherited cwd:
+     worktree: <repo_root>          # absolute path; the files AFTER the fixes
+     snapshot: <snapshot>           # absolute path; the same files BEFORE the fixes
+     files:    <one path per line, this area's share of the delta list>
+     before/after, per file: diff -u <snapshot>/<path> <repo_root>/<path>
+   A file marked (new) has no snapshot — read it whole. One marked (deleted) exists
+   only in the snapshot — check what still refers to it.
+   Review ONLY what those diffs changed, and what the change can break in the code
+   around it. The original change was already reviewed; do not re-review it.
+   You MUST NOT edit, create or delete any file.
+   Before reviewing, verify for every listed file: the snapshot copy and the
+   worktree copy both exist (except as marked) and `cmp -s` says they differ. If
+   any check fails, abort immediately and reply with exactly
+   `SCOPE ERROR: <what mismatched>` — do not review whatever is in your working
+   directory instead.
+   ```
+
+   After the block add step 6a's `languages:` line for the delta files, one line
+   per fix saying what it was meant to do (the finding it answered), and the
+   question to answer for each: **does the code still do everything it did before
+   the fix, on every path — failure, offline, cancel, concurrent, empty — and does
+   the fix do only what its finding asked?** A reviewer reports findings with
+   `file:line` and the fix each one traces to.
+
+   Steps 6a (a `SCOPE ERROR:` is a failed launch — re-dispatch, never fold it into
+   the summary), 6b and 6c apply to this dispatch unchanged; an area recovered
+   under 6c is recorded as `delta: degraded (agent hung, run inline)`.
+
+   **Delta findings are reported, never applied — there is no third pass.** Do not
+   fix one, and do not restore the snapshot for one either: both leave code no
+   reviewer has read, and un-fixing one file of a fix that spans several can be as
+   wrong as the fix. (A fix that breaks a *gate* is still restored — step 8.4; that
+   rule is mechanical, this one is a judgment.) List every delta finding under
+   `## 🔁 Fix Delta Review` (step 9) with the fix it traces to and the command
+   that would undo that fix, `cp <snapshot>/<path> <repo_root>/<path>`, for
+   whoever acts on it. A 🚨 Critical delta finding rules out `Approve`. A caller
+   that goes on to commit or open a PR carries the open delta findings into that
+   hand-off verbatim; it never reports the review as clean.
 
 9. **Provide Action Plan**
 
@@ -314,6 +398,12 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
    **net: -N lines**
    [Or: "Not applied — <--no-fix | read-only PR review | no cuts reported>", with the proposed cuts listed.]
 
+   ## 🔁 Fix Delta Review
+   Scope: [N files changed by fixes, M reviewer(s); snapshot: <snapshot>]
+   - [delta] Issue description [file:line] — from <the cut or fix>; undo: `cp <snapshot>/<path> <repo_root>/<path>`
+   Not applied and not re-reviewed — these remain open.
+   [Or: "No findings." Or: "Skipped — <--no-fix | read-only PR review | no fix changed code>".]
+
    ## ✅ Strengths
    - [What's well-done — be genuine, not perfunctory]
 
@@ -325,7 +415,7 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
    [One paragraph explaining the reasoning]
    ```
 
-   Omit any severity bucket that has nothing to report, and the `Dropped as false positive` line when nothing was dropped. List skipped, disabled and degraded aspects under the Overview. When step 7a ran, end the report with a `Jev:` list of every call's `record` line.
+   Omit any severity bucket that has nothing to report, and the `Dropped as false positive` line when nothing was dropped. List skipped, disabled and degraded aspects under the Overview. `## 🔁 Fix Delta Review` is never omitted: it always says what ran or why it was skipped. If fixes are applied after this report (8a), run the pass then and append that section's final text. When step 7a ran, end the report with a `Jev:` list of every call's `record` line.
 
 10. **Post to the PR** (`--comment`, Mode C only)
 
@@ -426,7 +516,7 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
 - **Run early**: Before creating PR, not after
 - **Focus on changes**: Agents analyze the scoped change set
 - **Address critical first**: Fix high-priority issues before lower priority
-- **Re-run after fixes**: Verify issues are resolved
+- **Fixes are re-read once**: step 8a reviews what the applied fixes changed and lists what remains; re-run by hand only for fixes made after that
 - **Use specific reviews**: Target specific aspects when you know the concern
 
 ## Notes:

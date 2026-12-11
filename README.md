@@ -65,7 +65,9 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    directory, or a GitHub PR (--pr N, optional --comment). Agents: code (incl. security & performance), arch,
                    comments, tests, errors, types, simplify (ponytail review + audit; cuts applied unless --no-fix).
                    2.0.0 removes /speckit-review-pr — use /speckit-review-run --pr N;
-                   2.2.0 adds Swift/iOS checklists, a `languages:` line, and `ignored_files` for Xcode churn
+                   2.2.0 adds Swift/iOS checklists, a `languages:` line, and `ignored_files` for Xcode churn;
+                   2.3.0 re-reads its own fixes once: a delta review of the files the fixes changed (pre-fix
+                   snapshot vs working tree), findings reported under their own heading and never applied
   stale-tasks-guard/  before_implement hook that halts /speckit-implement when spec.md is newer than tasks.md (--force bypasses)
 
 presets/      # Spec Kit presets (template + command overrides)

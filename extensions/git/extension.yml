@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: git
   name: "Git Branching Workflow"
-  version: "1.10.0"
+  version: "1.11.0"
   description: "Feature branch creation, worktree management, feature cleanup, auto-commit hooks, and PR creation"
   author: spec-kit-core
   repository: https://github.com/github/spec-kit
@@ -40,6 +40,10 @@ provides:
       command: speckit.git.clean
     - name: verify-landed
       file: scripts/ts/verify-landed.ts
+      executable: true
+      command: speckit.git.clean
+    - name: worktree-audit
+      file: scripts/ts/worktree-audit.ts
       executable: true
       command: speckit.git.clean
     - name: auto-commit

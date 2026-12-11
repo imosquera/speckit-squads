@@ -53,6 +53,10 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    pr-supersede-check.ts <pr|branch> answers, before the base is merged into a stale PR, whether the base
                    already shipped the work: base commits since the fork point under files the PR adds mean SUPERSEDED
                    (close it, or file the delta) — read-only, no worktree or install, UNKNOWN is not a pass (issue #101);
+                   `clean.ts --all` sweeps the repo: worktree-audit.ts emits one JSON record per worktree with a verdict
+                   (landed / open-pr / closed-unmerged / no-pr-unpushed / in-use-by-another-session / …), only `landed`
+                   (never an empty feature branch — `no-work` — nor a worktree on the base itself — `base-branch`)
+                   is cleaned, everything declined is listed with its reason, and --force is refused (issue #100);
                    install-deps.ts also runs CocoaPods, Carthage, `swift package resolve` and
                    `xcodebuild -resolvePackageDependencies` (after Node/Python, so React Native works), and the
                    XCODE_ARTIFACTS guard keeps untracked Xcode/SwiftPM artifacts out of auto-commits

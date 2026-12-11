@@ -585,6 +585,25 @@ on first run in a project that still tracks it, so the migration is automatic.
   baseline, and reports `net: -N lines`. Never in Mode C `checkout: none`; `--no-fix`
   opts out. `progress-report`'s `SUBSTEPS` carries `arch`; keep it in sync with the
   aspect list, since an unknown substep key is a hard exit there.
+  **Fixes get one delta review, and its findings are never applied.** The reviewers
+  read the change as it stood before any fix, so a fix was the one piece of code
+  nobody read — one disabled a sheet's Close button during a write that never
+  returns offline, and shipped to a draft PR (issue #127). Step 8a reviews only what
+  the fixes changed, one reviewer per file-disjoint area. The scope is **Step 8's
+  snapshot against the files as they stand**, never a commit range: fixes are
+  uncommitted in every mode. It covers the caller's fixes too (autopilot Step 8
+  applies correctness fixes *after* the report — the incident was one of those, not
+  a ponytail cut), so the pass is held until the last fix and a snapshot is never
+  overwritten. 8a is its own step — step 8's skip list does not cover it, and
+  whoever applies the first fix creates the snapshot (`mktemp -d`, outside the
+  repo, never reused). No third pass: a delta finding is listed under `## 🔁 Fix
+  Delta Review` and neither fixed nor reverted — either would leave unread code
+  again; a fix applied after the pass is named as unreviewed. Skipped, with the
+  reason, under `--no-fix`, in Mode C `checkout: none`, and when no fix was applied
+  or none changed code. **A missing or empty snapshot is exit 2, never that skip**:
+  an empty list from a mistyped directory read exactly like "no fix changed code".
+  Autopilot hands open delta findings on as a `gh pr comment`, never by editing
+  the PR body `create-pr.ts` built. It is not an aspect.
   **The coordinator hands each reviewer its scope; it never lets one infer it.** A
   subagent inherits the session cwd — regularly the main checkout on `main`, not the
   feature worktree — so a reviewer once produced confident findings about an unrelated

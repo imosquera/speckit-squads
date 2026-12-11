@@ -23,7 +23,7 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
    - **`parallel`:** launch the reviewers simultaneously (step 6).
    - **`--pr <N>`:** review pull request N (Mode C). If the user asks to review "the PR" / "this PR" without a number, resolve it for the current branch with `gh pr view --json number --jq .number`; if that finds none, ask the user (`AskUserQuestion` in Claude Code) rather than guessing.
    - **`--comment`:** Mode C only — post the final report to the PR (step 10). Passed without `--pr`, say so in the report and post nothing.
-   - **`--no-fix`:** report only — skip step 8 (Apply ponytail cuts). Treat explicit report-only intent in the user's words ("just review", "don't change anything", "read-only") the same way.
+   - **`--no-fix`:** report only — skip step 8 (Apply ponytail cuts) and 8a. Treat explicit report-only intent in the user's words ("just review", "don't change anything", "read-only") the same way.
 
 3. **Available Review Aspects:**
 
@@ -246,7 +246,7 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
    touched files, whole) findings are applied here, by you, after every reviewer
    has returned.
 
-   **Skip this step entirely** — and say which reason applied in the report — when:
+   **Skip the cuts** (8a has its own skip list) — and say which reason applied in the report — when:
    - `--no-fix` was passed, or the user asked for a report-only review;
    - Mode C with `checkout: none` — there is no checkout of the PR to edit; report the cuts only;
    - the simplify aspect did not run, or reported no cuts.
@@ -263,8 +263,9 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
       Note which pass. If none are discoverable, say so in the report; if there is
       no macOS toolchain or simulator to run them, say that too — an unbuildable
       baseline cannot judge a cut.
-   2. **Snapshot before editing.** Copy every file you are about to cut to a scratch
-      directory first. Never revert with `git checkout`/`git restore`: in Modes A/B the
+   2. **Snapshot before editing.** Copy every file you are about to cut to the
+      snapshot directory first, exactly as 8a's snapshot rules say.
+      Never revert with `git checkout`/`git restore`: in Modes A/B the
       working tree holds uncommitted work, and restoring from git would erase it.
    3. **Apply** every finding marked `behaviour-preserving: yes` whose target is in
       scope. **Never** cut, whatever a finding says: trust-boundary parsing or
@@ -279,6 +280,113 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
       count of the same files now (`wc -l`), summed across cut files.
 
    Cuts are left **uncommitted** in `<repo_root>`; committing is the caller's step.
+
+   **8a. Review the Fix Delta** — a step of its own: step 8's skip list does **not**
+   cover it, and it runs even when step 8 was skipped.
+
+   The reviewers read the change as it stood *before* any fix, so a fix is code no
+   reviewer has read. One disabled a sheet's Close button while a write was in
+   flight; offline the write never returned and the user could not leave the sheet
+   (issue #127). So what the fixes changed gets **one** review.
+
+   **A fix is any edit made on this review's findings**: step 8's cuts, and any
+   finding fixed afterwards in the same session — by you, or by the caller driving
+   this review (an unattended pipeline that applies the correctness fixes itself).
+
+   **The snapshot — every fix, whoever makes it:**
+   - Whoever applies the **first** fix creates the snapshot directory:
+     `SNAP="$(mktemp -d)"`. Outside `<repo_root>`, once per review, never one left
+     by an earlier run. If step 8 made it, later fixes use that same directory.
+   - Before a file's **first** edit, copy it with plain `cp` to
+     `$SNAP/<its path relative to repo_root>`. Never overwrite a copy that exists:
+     the snapshot is the file as the reviewers read it.
+   - When a fix **creates** a file, append its repo-relative path to
+     `$SNAP/.new-files` at that moment.
+
+   **When it runs — one rule:** once, after the last fix you know of. If the
+   caller has said it will apply fixes from this report itself, the report's
+   section reads `Pending` (step 9) and the pass runs after the caller's last fix.
+   A fix applied after the pass has run is **not** delta-reviewed; the pass is not
+   run again, and the report names each such fix as unreviewed.
+
+   **Skip the pass — and say which reason applied in the report — when:**
+   - `--no-fix` or a report-only review;
+   - Mode C with `checkout: none` — nothing is ever fixed there;
+   - no fix was applied. (A fix applied with no snapshot is **not** this case:
+     run the block and report its exit 2.)
+
+   Otherwise derive the scope — the snapshot against the files as they stand,
+   never a commit range (fixes are uncommitted in every mode):
+
+   ```bash
+   SNAP="<snapshot>"; ROOT="<repo_root>"   # both absolute
+   [ -d "$SNAP" ] && [ -d "$ROOT" ] || { echo "SNAPSHOT MISSING: $SNAP" >&2; exit 2; }
+   [ -n "$(find "$SNAP" -type f | head -n 1)" ] || { echo "SNAPSHOT EMPTY: $SNAP" >&2; exit 2; }
+   (cd "$SNAP" && find . -type f ! -path ./.new-files) | sed 's|^\./||' | while IFS= read -r f; do
+     if [ ! -e "$ROOT/$f" ]; then printf '%s (deleted)\n' "$f"
+     elif ! cmp -s "$SNAP/$f" "$ROOT/$f"; then printf '%s\n' "$f"; fi
+   done
+   if [ -f "$SNAP/.new-files" ]; then
+     sort -u "$SNAP/.new-files" | while IFS= read -r f; do
+       if [ -e "$ROOT/$f" ]; then printf '%s (new)\n' "$f"; fi
+     done
+   fi
+   ```
+
+   **Exit 2 is an error, never a skip**: fixes were applied and their snapshot is
+   missing or empty, so the delta cannot be derived. Report
+   `Fix Delta Review: FAILED — <the message>` and that the fixes are unreviewed.
+   Exit 0 prints the delta scope, one path per line; a file restored in step 8.4
+   is identical again and is not printed. Drop `graphify-out/` as in step 4.
+   Exit 0 with nothing printed, or only prose files (Markdown/docs), is the last
+   skip: `no fix changed code`.
+   (`cmp` compares content only; a fix that changes nothing but a file's mode is
+   not listed, and that is accepted.)
+
+   Split the list into **file-disjoint areas** — files that call or import each
+   other, or share a directory, go in one area; no file is in two — and launch
+   one reviewer per area, in parallel. A handful of files is one area. This is
+   not an aspect: no config toggle, no reviewer command. The block below
+   **replaces** step 6a's scope block; each prompt **MUST** open with it:
+
+   ```
+   Delta review scope — do not infer it, do not use your inherited cwd:
+     worktree: <repo_root>          # absolute path; the files AFTER the fixes
+     snapshot: <snapshot>           # absolute path; the same files BEFORE the fixes
+     files:    <one path per line, this area's share of the delta list>
+     before/after, per file: diff -u <snapshot>/<path> <repo_root>/<path>
+   A file marked (new) has no snapshot — read it whole. One marked (deleted) exists
+   only in the snapshot — check what still refers to it.
+   Review ONLY what those diffs changed, and what the change can break in the code
+   around it. The original change was already reviewed; do not re-review it.
+   You MUST NOT edit, create or delete any file.
+   Before reviewing, verify for every listed file: the snapshot copy and the
+   worktree copy both exist (except as marked) and `cmp -s` says they differ. If
+   any check fails, abort immediately and reply with exactly
+   `SCOPE ERROR: <what mismatched>` — do not review whatever is in your working
+   directory instead.
+   ```
+
+   After it, add: step 6a's `languages:` line for the delta files; one line per
+   fix saying which finding it answered; and the question — **does the code still
+   do everything it did before the fix, on every path (failure, offline, cancel,
+   concurrent, empty), and does the fix do only what its finding asked?** Findings
+   come back with `file:line` and the fix each traces to.
+
+   From step 6a only two things carry over: that `languages:` line, and the
+   handling of `SCOPE ERROR:` (a failed launch — re-dispatch, never fold it into
+   the summary). Steps 6b and 6c apply as written; an area recovered under 6c is
+   recorded as `delta: degraded (agent hung, run inline)`.
+
+   **Delta findings are reported, never applied — there is no third pass.** Do not
+   fix one, and do not restore the snapshot for one: both leave code no reviewer
+   has read, and un-fixing one file of a fix that spans several can be as wrong as
+   the fix. (Step 8.4 still restores a cut that breaks a *gate*; that rule is
+   mechanical, this one is a judgment.) List each under `## 🔁 Fix Delta Review`
+   (step 9) with its file and the fix it traces to — never the snapshot path,
+   which is a temp directory on one machine and the report may be posted. A 🚨
+   Critical delta finding rules out `Approve`. A caller that goes on to commit or
+   open a PR hands the open delta findings on; it never reports the review as clean.
 
 9. **Provide Action Plan**
 
@@ -314,6 +422,13 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
    **net: -N lines**
    [Or: "Not applied — <--no-fix | read-only PR review | no cuts reported>", with the proposed cuts listed.]
 
+   ## 🔁 Fix Delta Review
+   Scope: [N files changed by fixes, M reviewer(s)]
+   - [delta] Issue description [file:line] — from <the cut or fix>
+   Not applied and not re-reviewed — these remain open.
+   Fixes applied after this pass, not delta-reviewed: [file — fix; omit the line when none]
+   [Or one of: "No findings." | "Skipped — <--no-fix | read-only PR review | no fix applied | no fix changed code>" | "Pending — held until the caller's last fix" | "FAILED — <SNAPSHOT MISSING|EMPTY message>; the fixes are unreviewed"]
+
    ## ✅ Strengths
    - [What's well-done — be genuine, not perfunctory]
 
@@ -325,7 +440,7 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
    [One paragraph explaining the reasoning]
    ```
 
-   Omit any severity bucket that has nothing to report, and the `Dropped as false positive` line when nothing was dropped. List skipped, disabled and degraded aspects under the Overview. When step 7a ran, end the report with a `Jev:` list of every call's `record` line.
+   Omit any severity bucket that has nothing to report, and the `Dropped as false positive` line when nothing was dropped. List skipped, disabled and degraded aspects under the Overview. `## 🔁 Fix Delta Review` is never omitted. A `Pending` section is replaced by its final text once the held pass (8a) has run. When step 7a ran, end the report with a `Jev:` list of every call's `record` line.
 
 10. **Post to the PR** (`--comment`, Mode C only)
 
@@ -426,7 +541,7 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
 - **Run early**: Before creating PR, not after
 - **Focus on changes**: Agents analyze the scoped change set
 - **Address critical first**: Fix high-priority issues before lower priority
-- **Re-run after fixes**: Verify issues are resolved
+- **Fixes are re-read once**: step 8a reviews what the applied fixes changed and lists what remains; a fix made after that pass is not delta-reviewed
 - **Use specific reviews**: Target specific aspects when you know the concern
 
 ## Notes:

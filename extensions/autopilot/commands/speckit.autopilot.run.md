@@ -728,6 +728,14 @@ findings: **apply** the clear correctness and test-coverage fixes; **record a
 decision** ("keep — because …") for anything you deliberately leave, the same way a
 human reviewer would. Re-run the gates after applying fixes.
 
+Those fixes are new code no reviewer has read, so they fall under the review's
+**step 8a**: follow its snapshot rules for every file you fix (create the snapshot
+directory yourself if the review made none), and run its single delta review
+**after your last fix**, not before. A delta finding is not fixed and not
+re-reviewed. After Step 9, post the open delta findings — file and fix, no
+snapshot path — with `gh pr comment <pr-url> --body-file <file>`, and repeat them
+in the final issue comment. Never edit the PR body for this.
+
 ## Step 9 — Open the draft PR
 
 Run `/speckit-git-pr --draft` to push the branch and open the PR. `--draft` is the

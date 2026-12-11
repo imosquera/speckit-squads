@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "progress-report"
   name: "Progress Report"
-  version: "1.0.0"
+  version: "1.1.0"
   description: "Wraps the five SpecKit cycle commands (specify, plan, tasks, implement, review) to maintain a live branch-status card per branch in an agent-os dashboard repo (default ~/Code/agent-os, configurable via AGENT_OS_DASHBOARD). Each phase transition rewrites <dashboard>/branches/<branch-slug>.md with per-phase status (done|active|pending|blocked) and review substeps, bumping the timestamp. Skips gracefully when the dashboard isn't present. Works whether autopilot or a human drives the cycle, since it wraps the commands both invoke."
   author: "imosquera"
   repository: "https://github.com/imosquera/speckit-squads"
@@ -17,7 +17,7 @@ provides:
     - name: "progress-report"
       file: "scripts/ts/progress_report.ts"
       executable: true
-      description: "Deterministic writer for the dashboard branch-status card. Rewrites the whole file on every phase transition, enforces the status vocabulary + ordering rule, tracks review substeps, and bumps `updated`. TypeScript run by bun (bun/node built-ins only); graceful no-op when the dashboard path is absent; an unknown phase/substep is a hard exit 1."
+      description: "Deterministic writer for the dashboard branch-status card. Rewrites the whole file on every phase transition, enforces the status vocabulary + ordering rule, tracks review substeps (which also take `skipped`, for a pass that never ran), and bumps `updated`. TypeScript run by bun (bun/node built-ins only); graceful no-op when the dashboard path is absent; an unknown phase/substep is a hard exit 1."
     - name: "selftest-progress-report"
       file: "scripts/ts/selftest-progress-report.ts"
       executable: true
@@ -47,7 +47,7 @@ provides:
     - type: "command"
       name: "speckit.review.run"
       file: "commands/speckit.review.run.md"
-      description: "Marks the `review` phase active on entry, flips each review substep (code/comments/tests/errors/types/simplify) as its pass runs, and marks review done at the end."
+      description: "Marks the `review` phase active on entry, flips each review substep (code/arch/comments/tests/errors/types/simplify) as its pass runs, marks the passes that never ran `skipped`, and marks review done at the end."
       strategy: "wrap"
 
 tags:

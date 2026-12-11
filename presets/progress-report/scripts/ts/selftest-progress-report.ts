@@ -71,7 +71,7 @@ function sig(card: string): string {
 const P = (s: string) => `specify:${s[0]} plan:${s[1]} tasks:${s[2]} implement:${s[3]} review:${s[4]}`
   .replace(/:d/g, ":done").replace(/:a/g, ":active").replace(/:p/g, ":pending").replace(/:b/g, ":blocked");
 const S = (s: string) => ["code", "arch", "comments", "tests", "errors", "types", "simplify", "pr"]
-  .map((k, i) => `${k}:${({ d: "done", a: "active", p: "pending", b: "blocked" } as Record<string, string>)[s[i] ?? "p"]}`).join(" ");
+  .map((k, i) => `${k}:${({ d: "done", a: "active", p: "pending", b: "blocked", s: "skipped" } as Record<string, string>)[s[i] ?? "p"]}`).join(" ");
 const WROTE = "progress_report: {v} -> <work>/dash/branches/feat-my-cool_feature.yaml\n";
 
 async function expect(name: string, args: string[], want: { code?: number; phases?: string; subs?: string; out?: string; err?: string | RegExp; card?: RegExp[] }) {
@@ -171,15 +171,24 @@ await expect("invalid substep status reads pending; --note", ["substep", "commen
 });
 await expect("done review", ["done", "review", "--summary", "pass"], { phases: "ddddd", subs: "dapd" });
 await expect("substep after done leaves review done", ["substep", "pr=done"], { phases: "ddddd", subs: "dapdpppd" });
-await expect("block plan", ["block", "plan", "--reason", 'gate "x"'], { phases: "dbddd", subs: "dapdpppd", card: [/^note: "gate \\"x\\""$/m, /^  plan:\n    status: blocked\n    summary: "gate \\"x\\""$/m] });
-await expect("block without reason", ["block", "tasks"], { phases: "dbbdd", subs: "dapdpppd", card: [/^note: "blocked"$/m] });
-await expect("done-all with meta options", ["done-all", "--title", "My Title", "--spec", "my-spec", "--issue", "https://github.com/o/r/issues/4", "--session", "sess 1"], {
-  phases: "ddddd", subs: "dddddddd",
+// issue #123: a pass that never ran is `skipped`, not `done` and not `pending`
+await expect("substep skipped is accepted and rendered as skipped", ["substep", "errors=skipped", "types=skipped"], {
+  phases: "ddddd", subs: "dapdsspd", card: [/^      errors: skipped\n      types: skipped$/m],
+});
+await expect("skipped survives a rewrite", ["set", "review", "--summary", "pass"], { phases: "ddddd", subs: "dapdsspd" });
+await expect("unknown substep status still reads pending", ["substep", "types=skiped"], { phases: "ddddd", subs: "dapdsppd" });
+await expect("skipped is substep-only: an item reads pending", ["set", "review", "--items-json", '[{"title":"i","status":"skipped"}]'], {
+  phases: "ddddd", subs: "dapdsppd", card: [/^      - title: "i"\n        status: pending$/m],
+});
+await expect("block plan", ["block", "plan", "--reason", 'gate "x"'], { phases: "dbddd", subs: "dapdsppd", card: [/^note: "gate \\"x\\""$/m, /^  plan:\n    status: blocked\n    summary: "gate \\"x\\""$/m] });
+await expect("block without reason", ["block", "tasks"], { phases: "dbbdd", subs: "dapdsppd", card: [/^note: "blocked"$/m] });
+await expect("done-all with meta options; skipped stays skipped", ["done-all", "--title", "My Title", "--spec", "my-spec", "--issue", "https://github.com/o/r/issues/4", "--session", "sess 1"], {
+  phases: "ddddd", subs: "ddddsddd",
   card: [/^title: My Title\nspec: my-spec\nissue: https:\/\/github.com\/o\/r\/issues\/4\nsession: "sess 1"\n/m],
 });
 await expect("unknown phase is a hard exit", ["enter", "badphase"], { code: 1, out: "", err: "error: unknown phase 'badphase' (want: specify, plan, tasks, implement, review)\n" });
 await expect("phase verb without a phase", ["enter"], { code: 1, out: "", err: "error: 'enter' needs a phase name\n" });
-await expect("non-list --items-json is ignored", ["set", "review", "--items-json", '{"a":1}'], { phases: "ddddd", subs: "dddddddd" });
+await expect("non-list --items-json is ignored", ["set", "review", "--items-json", '{"a":1}'], { phases: "ddddd", subs: "ddddsddd" });
 await expect("invalid --items-json is a hard exit", ["set", "review", "--items-json", "not json"], { code: 1, out: "", err: "error: --items-json is not valid JSON: <detail>\n" });
 await expect("set review items render before substeps", ["set", "review", "--items-json", '[{"title":"r"}]'], { card: [/^    items:\n      - title: "r"\n        status: pending\n    substeps:$/m] });
 await expect("unknown verb is a usage error", ["bogusverb"], { code: 2, out: "", err: /error: argument verb: invalid choice: 'bogusverb'/ });

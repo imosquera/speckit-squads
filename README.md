@@ -88,7 +88,7 @@ presets/      # Spec Kit presets (template + command overrides)
   parse-dont-validate-ios/      Swift-only lexer gate, rules PDV001–005 (Any/AnyObject, JSONSerialization etc.,
                                 Bool validators, as!, try!); needs only bun
   library-research-ios/         library-research ordered Apple frameworks → apple/swift-* → Swift Package Index
-  progress-report/           wraps the 5 cycle commands to keep a per-branch status card in ~/Code/agent-os current (pair with the progress extension for tasks/implement)
+  progress-report/           wraps the 5 cycle commands to keep a per-branch status card in ~/Code/agent-os current; a review pass that never ran is marked `skipped`, not `done` (pair with the progress extension for tasks/implement)
 ```
 
 Each item is a self-contained directory with its own `extension.yml` or `preset.yml` manifest, conforming to Spec Kit's schema:

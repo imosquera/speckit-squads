@@ -43,7 +43,9 @@ Frontmatter + one-line note, rewritten in full on every transition (never patche
   `pending`. A blocker sets that phase `blocked` with the reason in its `summary` and
   the trailing note.
 - `review.substeps`: `code arch comments tests errors types simplify pr` (the review
-  extension's passes), each updated as it runs.
+  extension's passes), each updated as it runs. A substep also takes `skipped` — the
+  pass was never launched — so a review that ran three of seven passes reads as three
+  `done` and four `skipped`, not seven `done`. `skipped` is substep-only.
 
 A reference template lives at `<dashboard>/branches/_TEMPLATE.md` (files starting
 with `_` are ignored by the dashboard).

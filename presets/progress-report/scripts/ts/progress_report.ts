@@ -34,6 +34,9 @@ Usage (verbs):
 Phases : specify plan tasks implement review
 Substeps (review): code arch comments tests errors types simplify pr
 Status : done | active | pending | blocked   (nothing else)
+         a review substep also takes `skipped` — the pass was never launched.
+         It is substep-only: on a phase or an item it reads `pending` like any
+         other unknown status. `done-all` leaves a skipped substep skipped.
 
 --items-json takes a JSON array; each element is an object with keys:
   title (required), id (optional), description (optional),
@@ -84,6 +87,8 @@ type Phase = (typeof PHASES)[number];
 const SUBSTEPS = ["code", "arch", "comments", "tests", "errors", "types", "simplify", "pr"] as const;
 type Substep = (typeof SUBSTEPS)[number];
 const STATUSES = new Set(["done", "active", "pending", "blocked"]);
+// A review pass that was never launched. Substeps only: a phase is never skipped.
+const SUBSTEP_STATUSES = new Set([...STATUSES, "skipped"]);
 const ITEM_KEYS = new Set(["id", "title", "description", "status"]);
 
 interface Item { id?: string; title?: string; description?: string; status?: string }
@@ -167,6 +172,7 @@ function blankState(branch: string): State {
 }
 
 const valid = (s: string) => (STATUSES.has(s) ? s : "pending");
+const validSubstep = (s: string) => (SUBSTEP_STATUSES.has(s) ? s : "pending");
 
 function unquote(v: string): string {
   v = v.trim();
@@ -223,7 +229,7 @@ function fromYamlDict(raw: unknown, branch: string): State {
       if ("description" in pr) ph.description = field(pr, "description");
       if (Array.isArray(pr.items)) ph.items = pr.items.filter(isDict).map(normItem);
       if (p === "review" && isDict(pr.substeps) && ph.substeps) {
-        for (const s of SUBSTEPS) ph.substeps[s] = valid(pyStr(s in pr.substeps ? pr.substeps[s] : "pending"));
+        for (const s of SUBSTEPS) ph.substeps[s] = validSubstep(pyStr(s in pr.substeps ? pr.substeps[s] : "pending"));
       }
     }
   }
@@ -299,7 +305,7 @@ function manualParse(text: string, branch: string): State {
     if (mode === "substeps" && curPhase === "review") {
       const mss = /^([a-z]+):\s*(\w+)/.exec(line);
       const ss = st.phases.review.substeps;
-      if (mss && isSubstep(mss[1] ?? "") && ss) ss[mss[1] as Substep] = valid(mss[2] ?? "");
+      if (mss && isSubstep(mss[1] ?? "") && ss) ss[mss[1] as Substep] = validSubstep(mss[2] ?? "");
       continue;
     }
 
@@ -494,7 +500,7 @@ function applyVerb(st: State, a: Args, target: string | undefined): State {
       if (eq === -1) die(`error: substep needs k=v, got '${pair}'`);
       const k = pair.slice(0, eq);
       if (!isSubstep(k)) die(`error: unknown substep '${k}' (want: ${SUBSTEPS.join(", ")})`);
-      ss[k] = valid(pair.slice(eq + 1));
+      ss[k] = validSubstep(pair.slice(eq + 1));
     }
     if (review.status !== "done" && review.status !== "blocked") {
       review.status = "active";
@@ -503,7 +509,7 @@ function applyVerb(st: State, a: Args, target: string | undefined): State {
   } else {
     for (const p of PHASES) st.phases[p].status = "done";
     const ss = (st.phases.review.substeps ??= {} as Record<Substep, string>);
-    for (const s of SUBSTEPS) ss[s] = "done";
+    for (const s of SUBSTEPS) if (ss[s] !== "skipped") ss[s] = "done";
   }
 
   if (o.note) st.note = o.note;

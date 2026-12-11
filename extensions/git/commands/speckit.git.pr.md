@@ -73,6 +73,25 @@ Default `base_branch` is `main`. Pass an alternative as the first argument if ne
 `gh pr create`; skipping `/speckit-archive-feature` is this command's half of the
 contract, since the script never invokes that command itself.
 
+## Before merging the base into a stale PR
+
+When a PR has fallen behind and the task is "merge in `main` and repush", ask
+first whether the base has already shipped the PR's work on its own:
+
+- **Bash**: `bun .specify/extensions/git/scripts/ts/pr-supersede-check.ts <pr-number | branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--json]` — exit 0 `CLEAR`, 1 `SUPERSEDED`, 2 `UNKNOWN`
+
+It is read-only and needs no worktree and no dependency install, so run it
+**before** creating either. `SUPERSEDED` means the base has commits since the
+fork point under files this PR *adds* — paths that did not exist when the PR
+forked, so whatever the base has there was built independently. The output
+names those commits and counts the add/add conflicts. Do not start the merge:
+read the named commits, then ask the human whether to close the PR as
+superseded or file what is left as a new, smaller change. Resolving add/add
+conflicts file by file is picking a winner, not merging, and taking the base's
+side each time leaves the PR empty (issue #101). `UNKNOWN` is not a pass — fix
+what it names (unfetched head, unresolvable base) and re-run. Only `CLEAR`
+says to merge as usual.
+
 ## Graceful Degradation
 
 - If `/speckit-archive-feature` (non-draft mode only) or `/speckit-git-commit` is unavailable or fails: error and stop before PR creation.

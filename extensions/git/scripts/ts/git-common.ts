@@ -239,6 +239,21 @@ export function ignoreFeatureJson(worktree: string): void {
 }
 
 /**
+ * `base` as a commit-ish in `root`, remote-tracking ref first: a GitHub squash
+ * merge moves origin/<base> and leaves the local branch where it was, so the
+ * local one is only the fallback (issue #49). `fetch` refreshes origin's copy
+ * first. null when nothing resolves — callers refuse on it, never guess.
+ */
+export function resolveBaseRef(root: string, base: string, fetch: boolean): string | null {
+  const bare = base.replace(/^origin\//, "");
+  if (fetch && git(root, "remote", "get-url", "origin") !== null) git(root, "fetch", "--quiet", "origin", bare);
+  for (const c of [`origin/${bare}`, `refs/remotes/origin/${bare}`, base]) {
+    if (git(root, "rev-parse", "--verify", "--quiet", `${c}^{commit}`) !== null) return c;
+  }
+  return null;
+}
+
+/**
  * `commit_exclude:` paths from `<root>/.specify/extensions/git/git-config.yml`
  * (generated artifacts the auto-commit flow must never stage, issue #22).
  * Root defaults to the cwd's git toplevel. [] when there is no config.

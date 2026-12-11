@@ -13,7 +13,7 @@
 // text with one JSON line of fixed shape.
 import { resolve } from "node:path";
 import { statSync } from "node:fs";
-import { commitExcludes } from "./git-common.ts";
+import { commitExcludes, resolveBaseRef } from "./git-common.ts";
 
 const USAGE =
   "[verify-landed] Usage: verify-landed.ts <branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--no-fetch] [--json]";
@@ -97,20 +97,7 @@ if (!g("rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok && !g("rev
 
 base ||= "main";
 
-// Remote-tracking ref first: a GitHub squash moves origin/main, not the local
-// main, and comparing against a stale local main reads a landed branch as NOT-LANDED.
-function resolveBase(): string | null {
-  const bare = base.replace(/^origin\//, "");
-  if (doFetch && g("remote", "get-url", "origin").ok) {
-    Bun.spawnSync(["git", "-C", root, "fetch", "--quiet", "origin", bare], { stdout: "ignore", stderr: "ignore" });
-  }
-  for (const c of [`origin/${bare}`, `refs/remotes/origin/${bare}`, base]) {
-    if (g("rev-parse", "--verify", "--quiet", `${c}^{commit}`).ok) return c;
-  }
-  return null;
-}
-
-const baseRef = resolveBase();
+const baseRef = resolveBaseRef(root, base, doFetch);
 if (baseRef === null) unknown(`base '${base}' does not resolve to a commit here — cannot prove anything; do not delete`);
 
 // --exclude adds to commit_exclude; it never replaces it.

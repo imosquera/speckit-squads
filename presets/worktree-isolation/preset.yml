@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "worktree-isolation"
   name: "Worktree Isolation (Implement Only)"
-  version: "1.2.1"
+  version: "1.2.2"
   description: "Overrides /speckit-implement to require operation inside the feature's dedicated git worktree by resolving the worktree from `git worktree list` by branch and cd-ing before execution. Implements the project constitution's Feature-Work Isolation principle at implement time."
   author: "beadbits"
   repository: "local"

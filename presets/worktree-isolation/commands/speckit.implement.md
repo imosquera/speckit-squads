@@ -73,20 +73,36 @@ outline.
    (resolved to absolute path), proceed silently — no cd needed.
 
 6. Otherwise (`WT` is non-null, exists, and differs from cwd):
-   Prefix every subsequent shell invocation in this command with
+   Prefix every subsequent shell invocation that has to *run* in the
+   worktree (build, test, lint, git, project scripts) with
    `cd "<WT>" && ...` so the cd is visible in the session log. All
    filesystem writes performed by the rest of this outline land inside
-   the worktree. Do not silently rely on tools that ignore cwd
-   (absolute-path file writers) as a substitute — the cd MUST appear
-   in the session log for post-hoc isolation auditing.
+   the worktree. The prefix is for running commands only — reading and
+   editing files follows the rule below, whose absolute paths under
+   `<WT>` are the audit record for those.
+
+### File reads and edits (MANDATORY — every step below, every subagent)
+
+**Edit with Edit/Write and read with Read, never a `python3 -` heredoc or
+`sed -n`. Use absolute paths, not a `cd <worktree> &&` prefix.**
+
+- An edit scripted as `python3 - <<'PY' … s.replace(old, new) … PY` re-sends
+  the whole old and new text, and a `str.replace` that matches nothing fails
+  silently: the file is unchanged and the step "succeeds". Edit refuses when
+  its target text is absent.
+- `sed -n`, `cat`, `head`/`tail` and `grep -n` behind a `cd` are a Read
+  (or the harness's search tool) on an absolute path under `<WT>`.
+- Copy the bold rule verbatim into every subagent prompt this command
+  dispatches, together with the absolute `<WT>` path — a subagent inherits
+  neither this text nor a cwd it can rely on (issue #110).
 
 ### End cd-block (Feature-Work Isolation enforcement complete)
 
 ### Core Flow
 
-Everything below runs with the cwd established above. Every shell invocation in
-the core flow inherits the `cd "<WT>" && ...` prefix from step 6 when one was
-required.
+Everything below runs with the cwd established above. Every command the core
+flow runs in the worktree inherits the `cd "<WT>" && ...` prefix from step 6 when
+one was required; file reads and edits use Read/Edit/Write on absolute paths.
 
 {CORE_TEMPLATE}
 
@@ -98,6 +114,8 @@ beyond the stock `speckit-implement` skill is:
 
 1. Resolving the feature's worktree from `git worktree list` by the current branch.
 2. `cd`-ing into that path before any filesystem write performed by the implement outline.
+   Commands run behind the `cd`; file reads and edits go through Read/Edit/Write on
+   absolute paths under the worktree, never a `python3 -` heredoc or `sed -n` (issue #110).
 3. Falling back to the current cwd (with a warning) when no worktree matches — e.g. the
    branch is checked out in the main working tree.
 

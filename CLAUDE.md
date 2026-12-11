@@ -667,7 +667,18 @@ on first run in a project that still tracks it, so the migration is automatic.
   ladder is embedded, so the plugin is optional. `selftest-ponytail-plan.ts` is the
   check
 - `portfolio-audit` — portfolio-wide `/speckit-analyze` override
-- `worktree-isolation` — forces `/speckit-implement` to run inside the feature worktree
+- `worktree-isolation` — forces `/speckit-implement` to run inside the feature worktree.
+  It also owns the implement path's file-access rule: **edit with Edit/Write and read
+  with Read, never a `python3 -` heredoc or `sed -n`; absolute paths, not a
+  `cd <worktree> &&` prefix.** A scripted `str.replace` that matches nothing leaves
+  the file unchanged and reports success, and sessions were making 8–36 such edits
+  each (issue #110). The rule lives here because this preset's step 6 was the source
+  of the prefix — it used to demand `cd "<WT>" &&` on *every* shell call and warn
+  against absolute-path writers; the prefix now covers only commands that must run in
+  the worktree. The same sentence is in `speckit-autopilot-run`'s Operating contract
+  (the fast path never reaches `/speckit-implement`) and in the subagent prompt list
+  of `explicit-task-dependencies`, since a subagent inherits neither. Keep the three
+  copies word for word.
 - `implement-prelude-skills` — `/speckit-implement` override that invokes the `ponytail:ponytail` skill (when available) as a mandatory prelude before implementation begins. Implementation-discipline skills only: a prose-register skill compresses the very audit trail an unattended `/speckit-autopilot-run` depends on, so it does not belong in the prelude (issue #72)
 - `parse-dont-validate` — overrides `/speckit-constitution` (injects a canonical "Parse, Don't Validate" governance section), `/speckit-plan` (requires a "Parse Boundaries" design section: trust boundaries + branded domain types + parsers; chainable via `{CORE_TEMPLATE}`), and `/speckit-implement` (applies the discipline while writing TypeScript/Python, then gates completion on a deterministic scanner — Python via its own tokenizer (it no longer runs Python), TypeScript via a bun-run helper on a pinned `oxc-parser` from the machine cache, so no TS install is needed — flagging `any`/`Any`, stray `JSON.parse`/`json.loads`, boolean validators, and narrowing casts outside parser modules). **The gate scans TypeScript only for now**: Python files are skipped, not flagged, unless `PDV_PYTHON=1` — the Python scanner and its tests stay, so turning it back on is that one variable.
   **The gate is one invocation: `parse_dont_validate.ts scan --new-only`.** The two

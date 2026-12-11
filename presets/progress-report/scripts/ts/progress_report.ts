@@ -55,8 +55,9 @@ Common options (all verbs):
 Graceful skip: if <dashboard>/branches does not exist, print a note and exit 0 —
 progress reporting must never break the pipeline it observes.
 
-An unknown phase or substep, a malformed k=v pair, or invalid --items-json is a
-hard exit 1; an argument error is exit 2 with a usage line on stderr.
+An unknown phase or substep, a substep status outside the list above, a malformed
+k=v pair, or invalid --items-json is a hard exit 1 (a misspelled `skipped` must not
+land silently as `pending`; reading an existing card stays lenient); an argument error is exit 2 with a usage line on stderr.
 */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -500,7 +501,9 @@ function applyVerb(st: State, a: Args, target: string | undefined): State {
       if (eq === -1) die(`error: substep needs k=v, got '${pair}'`);
       const k = pair.slice(0, eq);
       if (!isSubstep(k)) die(`error: unknown substep '${k}' (want: ${SUBSTEPS.join(", ")})`);
-      ss[k] = validSubstep(pair.slice(eq + 1));
+      const v = pair.slice(eq + 1);
+      if (!SUBSTEP_STATUSES.has(v)) die(`error: unknown substep status '${v}' for '${k}' (want: ${[...SUBSTEP_STATUSES].join(", ")})`);
+      ss[k] = v;
     }
     if (review.status !== "done" && review.status !== "blocked") {
       review.status = "active";

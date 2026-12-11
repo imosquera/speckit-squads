@@ -166,7 +166,10 @@ await expect("unknown substep is a hard exit", ["substep", "bogus=done"], {
   code: 1, out: "", err: "error: unknown substep 'bogus' (want: code, arch, comments, tests, errors, types, simplify, pr)\n",
 });
 await expect("substep without = is a hard exit", ["substep", "noeq"], { code: 1, out: "", err: "error: substep needs k=v, got 'noeq'\n" });
-await expect("invalid substep status reads pending; --note", ["substep", "comments=weird", "tests=done", "--note", "a note"], {
+await expect("invalid substep status is a hard exit and writes nothing", ["substep", "tests=done", "comments=weird"], {
+  code: 1, out: "", err: "error: unknown substep status 'weird' for 'comments' (want: done, active, pending, blocked, skipped)\n",
+});
+await expect("substep tests=done; --note", ["substep", "tests=done", "--note", "a note"], {
   phases: "dddda", subs: "dapd", card: [/^note: "a note"$/m],
 });
 await expect("done review", ["done", "review", "--summary", "pass"], { phases: "ddddd", subs: "dapd" });
@@ -176,19 +179,23 @@ await expect("substep skipped is accepted and rendered as skipped", ["substep", 
   phases: "ddddd", subs: "dapdsspd", card: [/^      errors: skipped\n      types: skipped$/m],
 });
 await expect("skipped survives a rewrite", ["set", "review", "--summary", "pass"], { phases: "ddddd", subs: "dapdsspd" });
-await expect("unknown substep status still reads pending", ["substep", "types=skiped"], { phases: "ddddd", subs: "dapdsppd" });
+for (const bad of ["skiped", "skip", "SKIPPED", ""]) {
+  await expect(`misspelled substep status '${bad}' is a hard exit`, ["substep", `types=${bad}`], {
+    code: 1, out: "", err: `error: unknown substep status '${bad}' for 'types' (want: done, active, pending, blocked, skipped)\n`,
+  });
+}
 await expect("skipped is substep-only: an item reads pending", ["set", "review", "--items-json", '[{"title":"i","status":"skipped"}]'], {
-  phases: "ddddd", subs: "dapdsppd", card: [/^      - title: "i"\n        status: pending$/m],
+  phases: "ddddd", subs: "dapdsspd", card: [/^      - title: "i"\n        status: pending$/m],
 });
-await expect("block plan", ["block", "plan", "--reason", 'gate "x"'], { phases: "dbddd", subs: "dapdsppd", card: [/^note: "gate \\"x\\""$/m, /^  plan:\n    status: blocked\n    summary: "gate \\"x\\""$/m] });
-await expect("block without reason", ["block", "tasks"], { phases: "dbbdd", subs: "dapdsppd", card: [/^note: "blocked"$/m] });
+await expect("block plan", ["block", "plan", "--reason", 'gate "x"'], { phases: "dbddd", subs: "dapdsspd", card: [/^note: "gate \\"x\\""$/m, /^  plan:\n    status: blocked\n    summary: "gate \\"x\\""$/m] });
+await expect("block without reason", ["block", "tasks"], { phases: "dbbdd", subs: "dapdsspd", card: [/^note: "blocked"$/m] });
 await expect("done-all with meta options; skipped stays skipped", ["done-all", "--title", "My Title", "--spec", "my-spec", "--issue", "https://github.com/o/r/issues/4", "--session", "sess 1"], {
-  phases: "ddddd", subs: "ddddsddd",
+  phases: "ddddd", subs: "ddddssdd",
   card: [/^title: My Title\nspec: my-spec\nissue: https:\/\/github.com\/o\/r\/issues\/4\nsession: "sess 1"\n/m],
 });
 await expect("unknown phase is a hard exit", ["enter", "badphase"], { code: 1, out: "", err: "error: unknown phase 'badphase' (want: specify, plan, tasks, implement, review)\n" });
 await expect("phase verb without a phase", ["enter"], { code: 1, out: "", err: "error: 'enter' needs a phase name\n" });
-await expect("non-list --items-json is ignored", ["set", "review", "--items-json", '{"a":1}'], { phases: "ddddd", subs: "ddddsddd" });
+await expect("non-list --items-json is ignored", ["set", "review", "--items-json", '{"a":1}'], { phases: "ddddd", subs: "ddddssdd" });
 await expect("invalid --items-json is a hard exit", ["set", "review", "--items-json", "not json"], { code: 1, out: "", err: "error: --items-json is not valid JSON: <detail>\n" });
 await expect("set review items render before substeps", ["set", "review", "--items-json", '[{"title":"r"}]'], { card: [/^    items:\n      - title: "r"\n        status: pending\n    substeps:$/m] });
 await expect("unknown verb is a usage error", ["bogusverb"], { code: 2, out: "", err: /error: argument verb: invalid choice: 'bogusverb'/ });
@@ -207,12 +214,14 @@ await expect("prefix and = options", ["set", "plan", "--summ", "prefix opt", "--
 
 // legacy .md card, hand-mangled so the YAML parser rejects it and the line reader runs
 writeFileSync(join(BRANCHES, "legacy.md"),
-  'branch: legacy\ntitle: "Legacy T"\nphases:\n  plan:\n    status: done\n    summary: "old \\"s\\""\n    items:\n      - id: X1\n        title: "t"\n        status: active\n\tbad: [\n');
+  'branch: legacy\ntitle: "Legacy T"\nphases:\n  plan:\n    status: done\n    summary: "old \\"s\\""\n    items:\n      - id: X1\n        title: "t"\n        status: active\n  review:\n    status: pending\n    substeps:\n      code: skipped\n      arch: weird\n\tbad: [\n');
 {
   const r = await run(["enter", "tasks"], "legacy", "legacy");
   report(
     r.code === 0 && !existsSync(join(BRANCHES, "legacy.md")) && /^title: Legacy T$/m.test(r.card) &&
-      /^    summary: "old \\"s\\""\n    description: ""\n    items:\n      - id: X1\n        title: "t"\n        status: active$/m.test(r.card),
+      /^    summary: "old \\"s\\""\n    description: ""\n    items:\n      - id: X1\n        title: "t"\n        status: active$/m.test(r.card) &&
+      // the line reader keeps `skipped` and stays lenient: an unknown status reads pending
+      /^      code: skipped\n      arch: pending$/m.test(r.card),
     "legacy .md migrates via the line reader", r.card || r.out + r.err);
 }
 

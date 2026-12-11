@@ -31,6 +31,9 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    a PR is titled "#N: <spec H1>" and inherits the tracking issue's labels (pr_copy_labels) and carries an agent-session
                    footer with the `claude --resume` id, author and claude.ai link (pr_session_footer),
                    both read by the script from gh/git/env, never supplied by the agent;
+                   create-pr.ts works on the caller's checkout (a worktree, even via the main checkout's script path),
+                   squashes from the later of its fork points off a freshly fetched origin/<base> and the local base,
+                   refuses a script-in-one-worktree / cwd-in-another call, and takes --title / --body-file (#124);
                    a manual /speckit-git-issue with no linked issue first searches the existing issues (open and
                    closed) for one that already covers the work and asks how to proceed — merge into it, file
                    cross-linked, or stop (--no-dupe-check skips; unattended it never merges, it just declines to file);

@@ -74,6 +74,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Generate tasks organized by user story (see Task Generation Rules below)
    - Generate dependency graph showing user story completion order
    - Build an Execution Wave DAG that groups tasks into waves by dependency resolution — tasks within the same wave can run in parallel, each wave starts after its dependencies complete
+   - Set `[P]` wave by wave (see the [P] marker rule below): compare each task's file set with every other task in its wave, mark it `[P]` if they are disjoint, leave it unmarked if they share a file. Do this after the waves exist — `[P]` depends on which tasks share a wave
    - Validate task completeness (each user story has all needed tasks, independently testable)
 
 4. **Generate tasks.md**: Use `templates/tasks-template.md` as structure, fill with:
@@ -93,10 +94,10 @@ You **MUST** consider the user input before proceeding (if not empty).
 5. **Report**: Output path to generated tasks.md and summary:
    - Total task count
    - Task count per user story
-   - Parallel opportunities identified
+   - Parallel opportunities identified (`[P]` tasks per wave)
    - Independent test criteria for each story
    - Suggested MVP scope (typically just User Story 1)
-   - Format validation: Confirm ALL tasks follow the checklist format (checkbox, ID, labels, file paths)
+   - Format validation: Confirm ALL tasks follow the checklist format (checkbox, ID, labels, file paths), and that every task whose file set is disjoint from the rest of its wave carries `[P]`
 
 6. **Check for extension hooks**: After tasks.md is generated, check if `.specify/extensions.yml` exists in the project root.
    - If it exists, read it and look for entries under the `hooks.after_tasks` key
@@ -147,7 +148,12 @@ Every task MUST strictly follow this format:
 
 1. **Checkbox**: ALWAYS start with `- [ ]` (markdown checkbox)
 2. **Task ID**: Sequential identifier (T001, T002, T003...) in declaration order. Actual execution order is derived from dependencies and the Execution Wave DAG.
-3. **[P] marker**: Include ONLY if task can run in parallel with other ready tasks once any listed dependencies are satisfied
+3. **[P] marker**: Marks a task that can run in parallel with other ready tasks once any listed dependencies are satisfied. `/speckit-implement` dispatches only a wave's `[P]` tasks to subagents; every unmarked task runs inline, one after another. So:
+   - A task's **file set** is every file it creates or edits, as named in its description.
+   - `[P]` is REQUIRED when the task's file set is disjoint from the file set of every other task in the same Execution Wave.
+   - `[P]` is forbidden when the task shares a file with another task in its wave; those tasks run inline in declaration order.
+   - A task alone in its wave needs no `[P]`.
+   - Only overlap within the wave counts. Do not withhold `[P]` because the files look shared or central to the feature, or because tasks in other waves touch them — the DAG already orders those.
 4. **[Story?] label**: REQUIRED for user story phase tasks only
    - Format: [US1], [US2], [US3], etc. (maps to user stories from spec.md)
    - Setup phase: NO story label

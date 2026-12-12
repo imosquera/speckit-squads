@@ -12,7 +12,7 @@ description: "Task list template for feature implementation"
 
 ## Format: `[ID] [P?] [Story?] Description [(depends on ...)]`
 
-- **[P]**: Can run in parallel with other ready tasks once any listed dependencies are satisfied
+- **[P]**: Can run in parallel with other ready tasks once any listed dependencies are satisfied. REQUIRED when the task's file set (every file it creates or edits, as named in its description) is disjoint from the file set of every other task in the same Execution Wave; forbidden when it shares a file with one. A task alone in its wave needs no [P]
 - **[Story?]**: Which user story this task belongs to (e.g., US1, US2, US3). Required for user story phases only.
 - **(depends on ...)**: Explicit dependency on any earlier task IDs. Omit if the task has no explicit dependencies.
 - Include exact file paths in descriptions
@@ -48,7 +48,7 @@ description: "Task list template for feature implementation"
 **Purpose**: Project initialization and basic structure
 
 - [ ] T001 Create project structure per implementation plan
-- [ ] T002 Initialize [language] project with [framework] dependencies (depends on T001)
+- [ ] T002 [P] Initialize [language] project with [framework] dependencies (depends on T001)
 - [ ] T003 [P] Configure linting and formatting tools (depends on T001)
 
 ---
@@ -61,7 +61,7 @@ description: "Task list template for feature implementation"
 
 Examples of foundational tasks (adjust based on your project):
 
-- [ ] T004 Setup database schema and migrations framework (depends on T002, T003)
+- [ ] T004 [P] Setup database schema and migrations framework (depends on T002, T003)
 - [ ] T005 [P] Implement authentication/authorization framework (depends on T002, T003)
 - [ ] T006 [P] Setup API routing and middleware structure (depends on T002, T003)
 - [ ] T007 [P] Configure error handling and logging infrastructure (depends on T002, T003)
@@ -87,8 +87,8 @@ Examples of foundational tasks (adjust based on your project):
 
 - [ ] T012 [P] [US1] Create [Entity1] model in src/models/[entity1].py (depends on T009)
 - [ ] T013 [P] [US1] Create [Entity2] model in src/models/[entity2].py (depends on T009)
-- [ ] T014 [US1] Implement [Service] in src/services/[service].py (depends on T012, T013)
-- [ ] T015 [US1] Implement [endpoint/feature] in src/[location]/[file].py (depends on T014)
+- [ ] T014 [P] [US1] Implement [Service] in src/services/[service].py (depends on T012, T013)
+- [ ] T015 [P] [US1] Implement [endpoint/feature] in src/[location]/[file].py (depends on T014)
 - [ ] T016 [US1] Add validation and error handling (depends on T015)
 - [ ] T017 [US1] Add logging for user story 1 operations (depends on T015)
 
@@ -110,8 +110,8 @@ Examples of foundational tasks (adjust based on your project):
 ### Implementation for User Story 2
 
 - [ ] T020 [P] [US2] Create [Entity] model in src/models/[entity].py (depends on T009)
-- [ ] T021 [US2] Implement [Service] in src/services/[service].py (depends on T020)
-- [ ] T022 [US2] Implement [endpoint/feature] in src/[location]/[file].py (depends on T021)
+- [ ] T021 [P] [US2] Implement [Service] in src/services/[service].py (depends on T020)
+- [ ] T022 [P] [US2] Implement [endpoint/feature] in src/[location]/[file].py (depends on T021)
 - [ ] T023 [US2] Integrate with User Story 1 components (if needed) (depends on T022)
 
 **Checkpoint**: At this point, User Stories 1 AND 2 should both work independently
@@ -132,8 +132,8 @@ Examples of foundational tasks (adjust based on your project):
 ### Implementation for User Story 3
 
 - [ ] T026 [P] [US3] Create [Entity] model in src/models/[entity].py (depends on T009)
-- [ ] T027 [US3] Implement [Service] in src/services/[service].py (depends on T026)
-- [ ] T028 [US3] Implement [endpoint/feature] in src/[location]/[file].py (depends on T027)
+- [ ] T027 [P] [US3] Implement [Service] in src/services/[service].py (depends on T026)
+- [ ] T028 [P] [US3] Implement [endpoint/feature] in src/[location]/[file].py (depends on T027)
 
 **Checkpoint**: All user stories should now be independently functional
 
@@ -193,18 +193,18 @@ Examples of foundational tasks (adjust based on your project):
 
 ## Execution Wave DAG
 
-Tasks grouped by dependency resolution. Tasks within the same wave can run in parallel.
+Tasks grouped by dependency resolution. Tasks within the same wave can run in parallel; `/speckit-implement` dispatches a wave's [P] tasks to subagents together and runs the rest inline afterwards, so every task whose file set is disjoint from the rest of its wave carries [P].
 
 ```text
 Wave 1 (no dependencies):
   T001  Create project structure
 
 Wave 2 (T001 done):
-  T002  Initialize project (depends on T001)
-  T003  Configure linting (depends on T001)
+  T002 [P] Initialize project (depends on T001)
+  T003 [P] Configure linting (depends on T001)
 
 Wave 3 (T002, T003 done):
-  T004  Setup database schema (depends on T002, T003)
+  T004 [P] Setup database schema (depends on T002, T003)
   T005 [P] Implement auth framework (depends on T002, T003)
   T006 [P] Setup API routing (depends on T002, T003)
   T007 [P] Configure error handling (depends on T002, T003)
@@ -226,16 +226,16 @@ Wave 5 (Phase 2 complete — all user stories can begin in parallel):
   T026 [P] [US3] Create Entity model (depends on T009)
 
 Wave 6:
-  T014  [US1] Implement Service (depends on T012, T013)
-  T021  [US2] Implement Service (depends on T020)
-  T027  [US3] Implement Service (depends on T026)
+  T014 [P] [US1] Implement Service (depends on T012, T013)
+  T021 [P] [US2] Implement Service (depends on T020)
+  T027 [P] [US3] Implement Service (depends on T026)
 
 Wave 7:
-  T015  [US1] Implement endpoint (depends on T014)
-  T022  [US2] Implement endpoint (depends on T021)
-  T028  [US3] Implement endpoint (depends on T027)
+  T015 [P] [US1] Implement endpoint (depends on T014)
+  T022 [P] [US2] Implement endpoint (depends on T021)
+  T028 [P] [US3] Implement endpoint (depends on T027)
 
-Wave 8:
+Wave 8 (T016, T017 and T023 all edit User Story 1's endpoint files, so none is [P]):
   T016  [US1] Validation (depends on T015)
   T017  [US1] Logging (depends on T015)
   T023  [US2] Integrate with US1 (depends on T022)
@@ -276,7 +276,7 @@ With multiple developers:
 
 ## Notes
 
-- [P] tasks = can run in parallel with other ready tasks once any listed dependencies are satisfied
+- [P] tasks = can run in parallel with other ready tasks once any listed dependencies are satisfied; required on every task whose file set is disjoint from every other task in its wave
 - (depends on ...) = explicit dependency on any earlier task IDs; omit if no explicit dependencies
 - [Story?] label maps task to specific user story for traceability when applicable
 - Each user story should be independently completable and testable

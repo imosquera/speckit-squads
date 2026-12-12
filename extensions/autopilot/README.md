@@ -312,21 +312,36 @@ another session's worktree. One run in that spot polled for about an hour, then
 copied the sibling's work-in-progress files into its own branch. After both merged,
 the sibling needed a rebase to drop the duplicates (issue #143).
 
+Pushed is not enough either. Building on a sibling's open PR or pushed branch
+carries its unreviewed commits into this PR, and the sibling's own squash or
+force-push leaves the same duplicates behind. **A run goes on only once the
+dependency's work is merged into the base branch.**
+
 So at plan time (before implementing, on the fast and `tooling`/`p3` paths) the
-skill asks `dep-on-remote.ts <N>` whether `#N`'s work is on the remote:
+skill asks `dep-on-remote.ts <D>` where `#D`'s work is:
 
 ```
-ON_REMOTE: #125 PR #153 (merged, 125-start-from-remote-base)     exit 0, go on
-NOT_ON_REMOTE: #143 no pushed branch for #143 on origin and …    exit 1, park
-UNKNOWN: #143 no pushed branch, and gh pr list failed            exit 2, transient stop
+MERGED: #125 PR #153 merged into main               exit 0  go on, after syncing with a fresh origin/<base>
+PENDING: #147 waiting on #147's PR #161 to merge    exit 1  park
+PENDING: #D #D's branch <b> pushed, no PR           exit 1  park
+NOT_ON_REMOTE: #D blocked on #D: not on the remote  exit 1  park
+UNKNOWN: #D <why>                                   exit 2  transient stop; durable on a repeat
 ```
 
-A pushed branch whose name has a `/`-segment starting `N-` or `NNN-` counts, as
-does an open or merged PR whose title or body matches `#N\b` locally (a closed,
-unmerged PR does not). `NOT_ON_REMOTE` parks the issue through `park-issue.ts`
-("blocked on #N's branch: not on the remote") and releases the claim. `UNKNOWN` is
-never read as on the remote. The skill never copies files out of another worktree
-and never waits for a sibling to push.
+A PR is `#D`'s only when GitHub links it to the issue (`closedByPullRequestsReferences`:
+a closing keyword or a manual link). A PR that merely mentions `#D` is not, so this
+does no text search at all. A merged PR counts only when it merged into the default
+branch. A pushed branch whose name has a `/`-segment starting `D-` or `DDD-` makes
+`#D` `PENDING`, unless it is the head of a closed, unmerged linked PR. A fork PR's
+head name is ignored.
+
+A park commits the run's WIP on its own branch without pushing it. The reason, passed
+through a quoted heredoc, names the tip commit and the exact
+`git worktree remove … && git branch -D …` cleanup. A leftover branch would
+otherwise keep preflight skipping the issue even after `autopilot:blocked` is
+cleared. The skill never builds on, merges, rebases onto or cherry-picks another
+issue's unmerged branch. It never copies files out of another worktree, and never
+waits for a sibling.
 
 ## Binding a worktree to an existing issue
 

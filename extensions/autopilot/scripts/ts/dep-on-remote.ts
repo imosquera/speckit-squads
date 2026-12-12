@@ -1,65 +1,101 @@
 #!/usr/bin/env bun
-// autopilot extension: dep-on-remote.ts — is another issue's work on the remote? (issue #143)
+// autopilot extension: dep-on-remote.ts — is another issue's work on the base branch? (issue #143)
 //
-// A plan that builds on a sibling issue's work can only take that work from the
-// remote. Work that exists only in another session's worktree is not a base: one run
-// polled for an hour, then copied the sibling's uncommitted files into its own branch,
-// and the sibling needed a rebase to drop them after both merged.
+// A plan that builds on a sibling issue's work may only start once that work is
+// merged into the base. Work that exists only in another session's worktree is no
+// base: one run polled for an hour, then copied the sibling's uncommitted files into
+// its own branch, and the sibling needed a rebase to drop them after both merged.
+// Work that is pushed but unmerged is no base either: building on it carries the
+// sibling's unreviewed commits into this PR, and the sibling's squash or force-push
+// re-creates the same duplicate mess.
 //
-// Usage: dep-on-remote.ts <N>   (N = the issue whose work this run depends on)
+// Usage: dep-on-remote.ts <D>   (D = the issue whose work this run builds on)
 // Prints one line:
-//   exit 0  ON_REMOTE: #N <evidence>       — pushed branch, or an open or merged PR
-//   exit 1  NOT_ON_REMOTE: #N <what was checked> — park this run
-//   exit 2  UNKNOWN: #N <why>              — a lookup failed; never read as ON_REMOTE
+//   exit 0  MERGED: #D PR #P merged into <base>          — go on, from a fresh origin/<base>
+//   exit 1  PENDING: #D waiting on #D's PR #P to merge   — park
+//           PENDING: #D #D's branch <b> pushed, no PR     — park
+//           NOT_ON_REMOTE: #D blocked on #D: not on the remote … — park
+//   exit 2  UNKNOWN: #D <why>   — a lookup failed; never read as MERGED
+//   exit 64 usage error
 //
 // Read-only. The park, if any, belongs to the caller via `park-issue.ts`.
 //
-// Same matching rules as preflight-issues.ts, which runs `main()` on import and so
-// cannot be imported here:
-//   * a branch belongs to #N when a `/`-delimited segment of its name starts with
-//     `N-` or the zero-padded `NNN-` (`locate()`'s globs);
-//   * a PR references #N when its title or body matches `#N\b`, decided locally
-//     (`has_open_pr()`): GitHub search tokenizes a bare number, so `401` matches
-//     every PR about an HTTP 401. The search only narrows, and a page that comes
-//     back full proves nothing about a miss.
+// A PR is #D's work only when GitHub links it to the issue
+// (`closedByPullRequestsReferences`: a closing keyword or a manual link). A PR
+// that merely mentions `#D` is not, so no free-text search is involved. A branch
+// is #D's when a `/`-delimited segment of its name starts with `D-` or the
+// zero-padded `DDD-` (preflight-issues.ts `locate()`'s rule; that module runs
+// `main()` on import, so the rule is restated here).
 
-export type Pr = { number: number; state: string; title: string; body: string; headRefName: string };
+/** How many linked PRs one query reads; a full page with nothing merged or open is UNKNOWN. */
+export const LINK_CAP = 50;
 
-/** How many PRs one search may return before a miss stops meaning anything. */
-export const PR_SEARCH_CAP = 100;
+export type LinkedPr = {
+  number: number;
+  state: string;
+  headRefName: string;
+  baseRefName: string;
+  isCrossRepository: boolean;
+};
+export type Links = { defaultBranch: string; prs: LinkedPr[]; truncated: boolean };
 
-/** Does branch `name` (`refs/heads/` already stripped) belong to issue `n`? */
-export function branchMatches(n: number, name: string): boolean {
-  const pad = String(n).padStart(3, "0");
-  return new RegExp(`(?:^|/)(?:${n}|${pad})-`).test(name);
-}
-
-/** Does `pr` reference issue `n` (`#N\b` in title/body, or a branch for #N)? */
-export function prReferences(n: number, pr: Pr): boolean {
-  const ref = new RegExp(`#${n}(?![\\p{L}\\p{N}_])`, "u");
-  return ref.test(`${pr.title ?? ""}\n${pr.body ?? ""}`) || branchMatches(n, pr.headRefName ?? "");
+/** Does branch `name` (`refs/heads/` already stripped) belong to issue `d`? */
+export function branchMatches(d: number, name: string): boolean {
+  const pad = String(d).padStart(3, "0");
+  return new RegExp(`(?:^|/)(?:${d}|${pad})-`).test(name);
 }
 
 /**
  * The whole decision, pure so the selftest can drive it.
- * `branches`: remote head names, or null when `git ls-remote` failed.
- * `prs`: the search result, or null when `gh` failed or answered something unparseable.
+ * `links`: the issue's linked PRs, or null when the GraphQL lookup failed.
+ * `branches`: origin's head names, or null when `git ls-remote` failed.
  */
-export function decide(n: number, branches: string[] | null, prs: Pr[] | null): string {
-  const branch = branches?.find((b) => branchMatches(n, b));
-  if (branch) return `ON_REMOTE: #${n} branch origin/${branch}`;
-  const pr = prs?.find((p) => ["OPEN", "MERGED"].includes(p.state.toUpperCase()) && prReferences(n, p));
-  if (pr) return `ON_REMOTE: #${n} PR #${pr.number} (${pr.state.toLowerCase()}, ${pr.headRefName})`;
-  if (branches === null) return `UNKNOWN: #${n} git ls-remote origin failed, and no open or merged PR references #${n}`;
-  if (prs === null) return `UNKNOWN: #${n} no pushed branch, and gh pr list failed`;
-  if (prs.length >= PR_SEARCH_CAP) return `UNKNOWN: #${n} no pushed branch, and the PR search came back full (${PR_SEARCH_CAP})`;
-  return `NOT_ON_REMOTE: #${n} no pushed branch for #${n} on origin and no open or merged PR references it`;
+export function decide(d: number, links: Links | null, branches: string[] | null): string {
+  if (links === null) return `UNKNOWN: #${d} could not read the PRs linked to #${d} (gh api graphql failed)`;
+  const st = (p: LinkedPr) => p.state.toUpperCase();
+  const merged = links.prs.find((p) => st(p) === "MERGED" && p.baseRefName === links.defaultBranch);
+  if (merged) return `MERGED: #${d} PR #${merged.number} merged into ${links.defaultBranch}`;
+  const open = links.prs.find((p) => st(p) === "OPEN");
+  if (open) return `PENDING: #${d} waiting on #${d}'s PR #${open.number} to merge`;
+  const elsewhere = links.prs.find((p) => st(p) === "MERGED");
+  if (elsewhere)
+    return `PENDING: #${d} #${d}'s PR #${elsewhere.number} merged into ${elsewhere.baseRefName}, not ${links.defaultBranch}`;
+  if (links.truncated)
+    return `UNKNOWN: #${d} more than ${LINK_CAP} PRs are linked to #${d} and none of the first ${LINK_CAP} is merged or open`;
+  if (branches === null) return `UNKNOWN: #${d} no merged or open PR is linked to #${d}, and git ls-remote origin failed`;
+  // A branch left behind by a closed, unmerged PR is abandoned work, not pending work.
+  // A fork PR's head name lives in another repository, so it says nothing about ours.
+  const abandoned = new Set(links.prs.filter((p) => st(p) === "CLOSED" && !p.isCrossRepository).map((p) => p.headRefName));
+  const branch = branches.find((b) => branchMatches(d, b) && !abandoned.has(b));
+  if (branch) return `PENDING: #${d} #${d}'s branch ${branch} pushed, no PR`;
+  return `NOT_ON_REMOTE: #${d} blocked on #${d}: not on the remote (no pushed branch, no open or merged PR)`;
 }
 
 export type Io = {
+  links(d: number): [number, string];
   lsRemote(): [number, string];
-  prList(n: number): [number, string];
 };
+
+/** The GraphQL answer as Links; null on a failed call, an error payload, or a missing issue. */
+export function parseLinks([rc, out]: [number, string]): Links | null {
+  if (rc !== 0) return null;
+  try {
+    const repo = JSON.parse(out)?.data?.repository;
+    const refs = repo?.issue?.closedByPullRequestsReferences;
+    const defaultBranch = repo?.defaultBranchRef?.name;
+    if (typeof defaultBranch !== "string" || !Array.isArray(refs?.nodes)) return null;
+    const ok = (p: unknown): p is LinkedPr => {
+      const q = p as LinkedPr;
+      return !!q && typeof q.number === "number" && typeof q.state === "string" &&
+        typeof q.headRefName === "string" && typeof q.baseRefName === "string" &&
+        typeof q.isCrossRepository === "boolean";
+    };
+    if (!refs.nodes.every(ok)) return null;
+    return { defaultBranch, prs: refs.nodes, truncated: refs.pageInfo?.hasNextPage === true };
+  } catch {
+    return null;
+  }
+}
 
 /** Remote head names from `git ls-remote --heads` output; null on a failed call. */
 export function parseLsRemote([rc, out]: [number, string]): string[] | null {
@@ -70,21 +106,8 @@ export function parseLsRemote([rc, out]: [number, string]): string[] | null {
   });
 }
 
-/** PRs from `gh pr list --json`; null on a failed call or a payload that is not a list of PRs. */
-export function parsePrList([rc, out]: [number, string]): Pr[] | null {
-  if (rc !== 0) return null;
-  try {
-    const v: unknown = out.trim() ? JSON.parse(out) : [];
-    if (!Array.isArray(v)) return null;
-    if (!v.every((p) => p && typeof p === "object" && typeof (p as Pr).state === "string")) return null;
-    return v as Pr[];
-  } catch {
-    return null;
-  }
-}
-
-export function check(n: number, io: Io): string {
-  return decide(n, parseLsRemote(io.lsRemote()), parsePrList(io.prList(n)));
+export function check(d: number, io: Io): string {
+  return decide(d, parseLinks(io.links(d)), parseLsRemote(io.lsRemote()));
 }
 
 function run(argv: string[]): [number, string] {
@@ -96,19 +119,24 @@ function run(argv: string[]): [number, string] {
   }
 }
 
+const QUERY = `query($owner:String!,$repo:String!,$d:Int!){repository(owner:$owner,name:$repo){
+  defaultBranchRef{name}
+  issue(number:$d){closedByPullRequestsReferences(first:${LINK_CAP},includeClosedPrs:true){
+    pageInfo{hasNextPage} nodes{number state headRefName baseRefName isCrossRepository}}}}}`;
+
 const realIo: Io = {
+  links: (d) => run(["gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}",
+    "-F", `d=${d}`, "-f", `query=${QUERY}`]),
   lsRemote: () => run(["git", "ls-remote", "--heads", "origin"]),
-  prList: (n) => run(["gh", "pr", "list", "--state", "all", "--search", `#${n} in:title,body`,
-    "--limit", String(PR_SEARCH_CAP), "--json", "number,state,title,body,headRefName"]),
 };
 
 if (import.meta.main) {
   const arg = (process.argv[2] ?? "").replace(/^#/, "");
   if (!/^\d+$/.test(arg) || process.argv.length > 3) {
     console.error("usage: dep-on-remote.ts <issue-number>");
-    process.exit(2);
+    process.exit(64);
   }
   const verdict = check(Number(arg), realIo);
   console.log(verdict);
-  process.exit(verdict.startsWith("ON_REMOTE:") ? 0 : verdict.startsWith("NOT_ON_REMOTE:") ? 1 : 2);
+  process.exit(verdict.startsWith("MERGED:") ? 0 : verdict.startsWith("UNKNOWN:") ? 2 : 1);
 }

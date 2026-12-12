@@ -414,19 +414,30 @@ on first run in a project that still tracks it, so the migration is automatic.
   A blank line, a bullet, or a new `key:` ends the marker; folding one line too
   many only over-blocks, which is the safe direction.
   `preflight-issues.ts --selftest` is the check.
-  **Work another open issue owns is taken from the remote or not at all** (issue
-  #143). A run whose plan said to build on a sibling's branch, unpushed in another
-  session, polled for an hour and then copied the sibling's WIP files into its own
-  branch. At plan time (and before implementing on the fast and `tooling`/`p3`
-  paths) the coordinator runs `dep-on-remote.ts <D>` for each open issue the
-  spec/plan builds on: `ON_REMOTE` (a pushed branch whose `/`-segment starts
-  `D-`/`DDD-`, or an open/merged PR matching `#D\b` locally) goes on; `NOT_ON_REMOTE`
-  parks via `park-issue.ts` ("blocked on #D's branch: not on the remote"), releases
-  the claim and exits; `UNKNOWN` (gh or ls-remote failed, or a full search page) is
-  never read as on the remote and is a transient stop. Never copy files out of
-  another worktree, never poll for a sibling. It re-states preflight's matching
-  rules rather than importing them because `preflight-issues.ts` runs `main()` on
-  import. `selftest-dep-on-remote.ts` is the check.
+  **Another open issue's work is built on only once it is merged into the base**
+  (issue #143). A run whose plan said to build on a sibling's branch, unpushed in
+  another session, polled for an hour and then copied the sibling's WIP files into
+  its own branch. Pushed-but-unmerged is refused too: building on it carries the
+  sibling's unreviewed commits into this PR (the Step 8/9 rebases keep them, and
+  Step 10 could merge them), and the sibling's squash re-creates the duplicates. At
+  plan time (and before implementing on the fast and `tooling`/`p3` paths) the
+  coordinator runs `dep-on-remote.ts <D>` for each open issue the spec/plan builds
+  on. **`MERGED`** (a PR GitHub *links* to `#D` via `closedByPullRequestsReferences`,
+  merged into the default branch) goes on after syncing with a fresh
+  `origin/<base>`. **`PENDING`** (a linked open PR, or a pushed branch with a
+  `/`-segment starting `D-`/`DDD-` and no PR) and **`NOT_ON_REMOTE`** park via
+  `park-issue.ts`. The run first commits its WIP unpushed, and the heredoc reason
+  carries the tip sha plus the exact `git worktree remove … && git branch -D …`,
+  since a leftover branch keeps preflight skipping the issue after the label is
+  cleared. **`UNKNOWN`** (a failed lookup or a full page of links) is never
+  `MERGED`. It is a transient stop, and durable when an earlier run's comment
+  reported the same line. A PR that only *mentions* `#D` is not `#D`'s work, which
+  is why linkage replaced text search. A branch left over from a closed, unmerged
+  linked PR does not count, and fork PRs' head names are ignored. Never build on,
+  rebase onto or cherry-pick an unmerged sibling, never copy files out of another
+  worktree, never poll. The branch rule restates `locate()`'s because
+  `preflight-issues.ts` runs `main()` on import. `selftest-dep-on-remote.ts` is the
+  check.
   **Ceremony is proportional to the change.** Step 2.5 is the fast path: a change
   that touches one behaviour in ~1–3 files with nothing structural and no real
   ambiguity skips Steps 3–6 entirely — no `spec.md`, `plan.md`, or `tasks.md` — and

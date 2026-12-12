@@ -161,6 +161,18 @@ try {
   check("auto-commit-on", "message", "[Spec Kit] Auto-commit after plan\n\nCloses #7", git(R, "log", "-1", "--pretty=%B"));
   check("auto-commit-on", "commit touches only app.txt", "app.txt", git(R, "show", "--name-only", "--pretty=", "HEAD"));
 
+  console.log("11b. auto-commit disabled: says so on stderr, commits nothing (issue #122)");
+  R = makeRepo(`${TMP}/r11b`);
+  write(`${R}/app.txt`, "edited");
+  s = runIn(R, ["bun", `${R}/${EXT}/scripts/ts/auto-commit.ts`, "after_specify"]);
+  check("auto-commit-off", "exit code", 0, s.rc);
+  contains("auto-commit-off", "auto-commit disabled for after_specify; nothing committed", s.out);
+  check("auto-commit-off", "nothing committed", "base", git(R, "log", "-1", "--pretty=%s"));
+  rmSync(`${R}/${EXT}/git-config.yml`);
+  s = runIn(R, ["bun", `${R}/${EXT}/scripts/ts/auto-commit.ts`, "after_specify"]);
+  check("auto-commit-no-config", "exit code", 0, s.rc);
+  contains("auto-commit-no-config", "auto-commit disabled for after_specify (no git-config.yml)", s.out);
+
   console.log("12. create-pr --draft: draft, #N title, Closes #N, labels copied minus autopilot:*, excluded history reset");
   R = makeRepo(`${TMP}/r12`);
   const bare = `${TMP}/r12-origin.git`;

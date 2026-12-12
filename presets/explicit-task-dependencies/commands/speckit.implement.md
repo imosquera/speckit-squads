@@ -66,7 +66,14 @@ For each `Wave N` block in `## Execution Wave DAG`, in order:
 
 5. **Run the sequential set inline** (not via subagents) — these are tasks the original DAG identified as order-sensitive within the wave (e.g. shared-file edits).
 
-6. **Mark each completed task `[x]` in tasks.md** as soon as its agent (or inline run) reports success. Do not batch the checkbox updates across waves.
+6. **Mark each completed task `[x]` in tasks.md** as soon as its agent (or inline run) reports success. Do not batch the checkbox updates across waves. Tick them with the preset's script, never by hand with `sed`/`sd`: a pattern starting with `- ` is parsed as a flag, and one miss in a batch fails silently (issue #137).
+
+   ```bash
+   PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+   bun "$PROJECT_DIR/.specify/presets/explicit-task-dependencies/scripts/ts/mark-tasks.ts" <feature_dir>/tasks.md T005,T006,T007
+   ```
+
+   Ids are comma-separated, or a range (`T005..T008`). It prints `ticked N`; exit 1 names an id that is not a task in the file and writes nothing.
 
 ### 3. Failure handling
 

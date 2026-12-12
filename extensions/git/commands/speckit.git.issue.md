@@ -442,6 +442,18 @@ handler, no live endpoint. That is the whole point: the mock UI can be started
 immediately, reviewed on its own, and it freezes the data shape the backend then
 implements. The fixtures are retired by the wire-up child, never left behind.
 
+### When to split
+
+| Issue state | Layer split |
+|-------------|-------------|
+| Carries `autopilot:claimed` — on **any** path: the hook, or the autopilot coordinator re-running this command by hand | **Never.** Apply a single-layer label as usual; a `full_stack` verdict gets no layer label, no children and no `epic`. Put the verdict in the phase's issue comment (`layer: full_stack — split skipped, autopilot delivers this issue in one PR`). |
+| No claim (a manual run, or the hook outside autopilot) | **Yes**, as described below. |
+
+Check the claim with `gh issue view <source_issue> --json labels --jq '.labels[].name'`.
+The autopilot run that holds it delivers the whole issue in one PR. Children opened
+mid-run would be picked by later ticks and built a second time, and an `epic` label
+would block the very issue the run is about to close (issue #126).
+
 ### Deciding
 
 Read the spec and classify each functional requirement:
@@ -473,7 +485,7 @@ bun "$JEV" layer --spec <feature directory>/spec.md
 |---|---|
 | `frontend` | `--layer frontend`, no split — `--mock-first` unless the API already exists |
 | `backend` | `--layer backend`, no split |
-| `full_stack` | split |
+| `full_stack` | split — unless the issue is claimed, see **When to split** |
 | `no_layer` | no layer label, no split |
 
 Exit 3 → classify with the table as before, and put the layer in the clarify batch

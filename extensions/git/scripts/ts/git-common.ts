@@ -260,6 +260,26 @@ export function resolveBaseRef(root: string, base: string, fetch: boolean): { re
 }
 
 /**
+ * Where a new feature branch in `root` starts (issue #125): the freshly fetched
+ * origin/<current branch> when the local branch is behind or level with it, so a
+ * stale local `main` no longer seeds the feature with commits it must later rebase
+ * past. `[]` (branch from HEAD, as before) on a detached HEAD, with no origin copy,
+ * and when the local branch has commits origin lacks — local work is never dropped;
+ * `warning` says which. `--no-track`, so the feature does not adopt origin/main as
+ * its upstream.
+ */
+export function featureStartPoint(root: string): { args: string[]; warning: string } {
+  const base = git(root, "symbolic-ref", "--quiet", "--short", "HEAD");
+  if (!base) return { args: [], warning: "" };
+  const { ref, fetchFailed } = resolveBaseRef(root, base, true);
+  const stale = fetchFailed ? ` (fetch failed; origin/${base} may be stale)` : "";
+  if (!ref || ref === base) return { args: [], warning: "" };
+  if (git(root, "merge-base", "--is-ancestor", "HEAD", ref) === null)
+    return { args: [], warning: `local ${base} has commits ${ref} lacks; branching from local ${base}${stale}` };
+  return { args: ["--no-track", ref], warning: stale && `branching from ${ref}${stale}` };
+}
+
+/**
  * `commit_exclude:` paths from `<root>/.specify/extensions/git/git-config.yml`
  * (generated artifacts the auto-commit flow must never stage, issue #22).
  * Root defaults to the cwd's git toplevel. [] when there is no config.

@@ -100,6 +100,18 @@ step after writing code is worse than one that never starts.
    PR all need it.
 3. **Clean base.** You're on the repo's default branch (or a clean tree) so the new
    worktree forks from a sane point. Note (don't auto-discard) uncommitted junk.
+   The worktree starts from the **fetched** `origin/<base>`, never from a local base
+   that has fallen behind it: `create-new-feature.ts` fetches and branches from
+   `origin/<base>` itself (issue #125). Being behind is fine. Being **diverged** is
+   not: if the local base has commits origin lacks *and* origin has commits it lacks,
+   stop now, before anything is picked or claimed, and name both counts:
+   ```bash
+   BASE="$(git symbolic-ref --short HEAD)"
+   git fetch --quiet origin "$BASE" && git rev-list --left-right --count "$BASE...origin/$BASE"
+   # => "<local-only> <origin-only>"; both non-zero = diverged
+   ```
+   Local-only commits with nothing new on origin are unpushed work. The branch keeps
+   them and the script prints a warning. Say so in the Step 2 comment.
 4. **Resolve the repo** with `gh repo view --json nameWithOwner` — every `gh` call
    below is scoped to it explicitly, never relying on ambient state.
 5. **Scheduled? Suggest it up front** (advisory, non-blocking). Check whether a
@@ -747,6 +759,22 @@ Run `/speckit-implement`. Then, because you're unattended:
 
 ## Step 8 — Review
 
+**Sync with the base first.** The base keeps moving while a run works. Catch up once
+here, before the reviewers read the diff, and once more before Step 9. Several
+conflict resolutions after the PR was open is what this replaces (issue #125).
+Run in the worktree:
+```bash
+BASE="$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)"
+git fetch --quiet origin "$BASE"
+git merge-base --is-ancestor "origin/$BASE" HEAD && echo "BASE: current" || echo "BASE: moved"
+```
+On `BASE: moved`, run `git rebase --autostash "origin/$BASE"`, resolve any conflicts,
+then **re-run the gates** before going on. Put the sync in the stage's issue
+comment: how many base commits were taken, and which files conflicted. If a conflict
+cannot be resolved with confidence, `git rebase --abort`. Carry on from the unsynced
+branch, and say in the PR and in the issue comment that it needs a rebase. A draft
+that needs a rebase is still a handoff; a wrong resolution is not.
+
 Run `/speckit-review-run` on the working diff (it fans out the specialized
 reviewers — code, arch, tests, errors, comments, types, simplify — in parallel, and
 applies ponytail's behaviour-preserving cuts itself). Triage the
@@ -763,6 +791,11 @@ snapshot path — with `gh pr comment <pr-url> --body-file <file>`, and repeat t
 in the final issue comment. Never edit the PR body for this.
 
 ## Step 9 — Open the draft PR
+
+**Sync with the base again** with Step 8's block: fetch, and on `BASE: moved`
+rebase, resolve, and re-run the gates. The review is not repeated. Name any file
+the rebase conflicted on in the final issue comment, since no reviewer read its
+resolution.
 
 Run `/speckit-git-pr --draft` to push the branch and open the PR. `--draft` is the
 whole handoff contract in one flag, so do **not** hand-roll it (issue #28):

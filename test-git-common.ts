@@ -167,6 +167,31 @@ try {
   check("init gitignore xcode", readFileSync(`${p}/.gitignore`, "utf8").split("\n").includes("DerivedData/"));
   const r2 = run();
   check("init rerun skips", r2.exitCode === 0 && r2.stderr.toString() === "[specify] Git repository already initialized; skipping\n");
+
+  // featureStartPoint: branch from fetched origin/<base> unless local work would be lost (issue #125).
+  {
+    const commit = (d: string, m: string) => sh(d, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", m);
+    const origin = repo("main");
+    const clone = mkdtempSync(join(tmpdir(), "git-common-clone-"));
+    tmps.push(clone);
+    sh(clone, "git", "clone", "-q", origin, ".");
+    let sp = gc.featureStartPoint(clone);
+    check("start: level with origin -> origin/main", sp.args.join(" ") === "--no-track origin/main" && sp.warning === "");
+    commit(origin, "moved");
+    sp = gc.featureStartPoint(clone);
+    check("start: behind -> fetched origin/main", sp.args.join(" ") === "--no-track origin/main");
+    check("start: fetch happened", sh(clone, "git", "rev-parse", "origin/main") === sh(origin, "git", "rev-parse", "HEAD"));
+    sh(clone, "git", "merge", "-q", "--ff-only", "origin/main");
+    commit(clone, "local only");
+    sp = gc.featureStartPoint(clone);
+    check("start: ahead -> local, warned", sp.args.length === 0 && sp.warning.includes("has commits origin/main lacks"));
+    commit(origin, "moved again");
+    sp = gc.featureStartPoint(clone);
+    check("start: diverged -> local, warned", sp.args.length === 0 && sp.warning.includes("has commits origin/main lacks"));
+    check("start: no origin -> HEAD", gc.featureStartPoint(repo("main")).args.length === 0);
+    sh(clone, "git", "checkout", "-q", "--detach");
+    check("start: detached -> HEAD", gc.featureStartPoint(clone).args.length === 0);
+  }
 } finally {
   for (const d of tmps) rmSync(d, { recursive: true, force: true });
 }

@@ -162,16 +162,26 @@ step after writing code is worse than one that never starts.
      xcodebuild -version && DEST="$(bun "$SIM")" && echo "$DEST"
      # => "platform=iOS Simulator,id=<udid>"   (device + runtime on stderr)
      ```
-     - **The project's own test entry point comes first.** If the repo defines one
-       — a `test` script in `package.json` (`bun run test` / `npm test`), a
-       `Makefile` target, a fastlane lane, or a command its constitution or
-       `CLAUDE.md` names — that is the test gate, run **as is**: never append
-       `-destination "$DEST"` to it. Such wrappers usually pin their own
-       destination and forward extra argv, and two `-destination`s make
-       `xcodebuild` report "No tests executed" — not a broken toolchain (issue
-       #139). `$DEST` is only for raw `xcodebuild` invocations. `sim-destination.ts`
-       warns on stderr when it sees a `-destination` in such an entry point. Record
-       the entry point (or "none — raw xcodebuild") in the Step 3 comment too.
+     - **The project's own test entry point, with exactly one destination.** An
+       entry point — a `test` script in `package.json` (`bun run test` /
+       `npm test`), a `Makefile` target, a fastlane lane, or a command the
+       constitution or `CLAUDE.md` names — is the iOS test gate only if it drives
+       `xcodebuild test` or `swift test` (read it and the wrapper it calls): a
+       `jest`/`vitest` script in a React Native or Capacitor repo is a JS gate on
+       top, not the iOS one. It replaces only the raw `xcodebuild test` line, never
+       the build gate, and `xcodebuild` must end up with **exactly one**
+       `-destination`:
+       - it pins one (visible in it, or `sim-destination.ts` warns on stderr) → run
+         it **as is**. Appending `$DEST` makes two, and `xcodebuild` reports "No
+         tests executed" — not a broken toolchain (issue #139).
+         `SPECKIT_AUTOPILOT_SIM_DESTINATION` does not change its device then.
+       - it pins none but takes one (forwards argv, as in `xcodebuild test "$@"`;
+         a make variable, `make test DESTINATION="$DEST"`; an env var it reads) →
+         pass `$DEST` that way.
+       - it takes none → don't use it as the test gate; use the raw line.
+       A `swift test` entry point needs no destination. Record the entry point and
+       how it gets its destination (or "none — raw xcodebuild") in the Step 3
+       comment.
      - `workspace` / `project` → needs `xcodebuild` (full Xcode, not just the Command
        Line Tools) **and** a destination. For the scheme, take the one the project
        documents (constitution, `CLAUDE.md`, a `Makefile`/fastlane lane); otherwise
@@ -739,12 +749,13 @@ Run `/speckit-implement`. Then, because you're unattended:
     its own `vitest.config.ts` / `eslint.config.js` and a local `npm install` before
     its tools resolve.
   - **iOS / Swift (any other `KIND`).** Build, tests, lint, the constitution audit,
-    and any preset scanner must pass. When Preflight step 6 found the project's own
-    test entry point (`bun run test`, `make test`, a fastlane lane, …), run it
-    **as is**, with no `-destination` appended — it pins its own, and a second one
-    leaves `xcodebuild` with "No tests executed". Otherwise use the raw lines below
-    with the `KIND`, scheme and `$DEST` resolved in Preflight step 6 (re-run
-    `sim-destination.ts` in this shell; each bash call is its own shell):
+    and any preset scanner must pass. Use the `KIND`, scheme and `$DEST` resolved in
+    Preflight step 6 (re-run `sim-destination.ts` in this shell; each bash call is
+    its own shell). If Preflight recorded the project's own iOS test entry point,
+    it replaces only the `xcodebuild test` line below, run with exactly one
+    destination as recorded (its own pin as is, or `$DEST` passed the way it takes
+    one). The build gate stays: the project's own build command, else the raw
+    `xcodebuild build` line, also with exactly one destination:
     ```bash
     # workspace (use -project App.xcodeproj for KIND: project)
     xcodebuild build -workspace App.xcworkspace -scheme App -destination "$DEST" -quiet
@@ -754,9 +765,9 @@ Run `/speckit-implement`. Then, because you're unattended:
     ```
     - A project command the repo documents (a `Makefile` target, a fastlane lane, a
       test plan via `-testPlan`) beats the generic line above — use what a human would.
-      `-destination "$DEST"` belongs only on a raw `xcodebuild` line; to narrow a
-      wrapper's run, pass what it forwards (e.g. `-only-testing:`), never a
-      destination.
+      Whatever runs, `xcodebuild` gets exactly one `-destination`: never append
+      `$DEST` to a command that pins its own. To narrow a wrapper's run, pass what
+      it forwards (e.g. `-only-testing:`).
     - Lint is whatever the repo configures: `swiftlint` when there is a
       `.swiftlint.yml`, `swift format lint` / `swiftformat --lint` when those configs
       exist. No config, no lint gate — don't invent one.

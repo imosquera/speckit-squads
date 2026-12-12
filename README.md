@@ -29,8 +29,8 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    (Step 2.5), keeping review + draft PR as the gates;
                    on iOS, preflight's `check-target-repo.ts --kind` picks the scheme and a Simulator destination
                    (sim-destination.ts, override SPECKIT_AUTOPILOT_SIM_DESTINATION) and gates with xcodebuild/swift
-                   (needs full Xcode + a Simulator runtime), running a project's own test script as is, with no
-                   -destination appended; web gates are unchanged
+                   (needs full Xcode + a Simulator runtime), always with exactly one -destination (a project test
+                   script that pins its own runs as is); web gates are unchanged
   git/             Feature-branch + worktree (graph seeded at creation via seed-graph.ts, dependencies installed via install-deps.ts) + linked GitHub issue (incl. issue sync and p0..p3 / bug|feature triage labels), clean, PR (+ --draft), auto-commit hooks;
                    a PR is titled "#N: <spec H1>" and inherits the tracking issue's labels (pr_copy_labels) and carries an agent-session
                    footer with the `claude --resume` id, author and claude.ai link (pr_session_footer),

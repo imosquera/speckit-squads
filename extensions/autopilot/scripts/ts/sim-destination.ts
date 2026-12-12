@@ -12,8 +12,9 @@
 // the newest installed iOS runtime; else any device on the newest iOS runtime.
 //
 // Also warns (stderr only, so `DEST="$(bun sim-destination.ts)"` is unaffected) when
-// the project's own test entry point in the cwd already pins `-destination`: run that
-// as is, since appending $DEST gives xcodebuild two destinations (issue #139).
+// the project's own test entry point in the cwd (package.json `test`, a script it
+// names, the Makefile `test` recipe) already pins `-destination`: run that as is,
+// since appending $DEST gives xcodebuild two destinations (issue #139).
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -56,9 +57,23 @@ export function pick(listing: Listing, override?: string): Pick | null {
   return as(d, newest.ver, "newest runtime");
 }
 
+/** Make's `test` target recipe: the target line's own `; cmd` plus the tab-indented
+ *  lines under it. `test := …` / `test = …` are variables, not the target. */
+function makeTestRecipe(mk: string): string | null {
+  const lines = mk.split("\n");
+  const i = lines.findIndex((l) => /^test\s*::?(?!=)/.test(l));
+  if (i < 0) return null;
+  const body = [lines[i]!.replace(/^[^;]*;?/, "")];
+  for (const l of lines.slice(i + 1)) {
+    if (!l.startsWith("\t") && l.trim() !== "") break;
+    body.push(l);
+  }
+  return body.join("\n");
+}
+
 /** Test entry points that already pin `-destination`: package.json `scripts.test`, a
- *  script file it names, or a Makefile with a `test` target. `read` is relative to the
- *  project root and returns null for a missing file. */
+ *  script file it names (inside the project only), or the Makefile `test` recipe.
+ *  `read` is relative to the project root and returns null for a missing file. */
 export function pinnedTestEntries(read: (path: string) => string | null): string[] {
   const PIN = /-destination(?![\w-])/; // not -destination-timeout
   const hits: string[] = [];
@@ -67,10 +82,11 @@ export function pinnedTestEntries(read: (path: string) => string | null): string
   if (typeof test === "string") {
     if (PIN.test(test)) hits.push("package.json scripts.test");
     for (const tok of test.split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, "").replace(/^\.\//, "")))
-      if (/\/|\.(sh|ts|js|mjs|cjs|py|rb)$/.test(tok) && PIN.test(read(tok) ?? "")) hits.push(tok);
+      if (/\/|\.(sh|ts|js|mjs|cjs|py|rb)$/.test(tok) && !/^[/~]/.test(tok) && !tok.split("/").includes("..")
+        && PIN.test(read(tok) ?? "")) hits.push(tok);
   }
-  const mk = read("Makefile");
-  if (mk && /^test\s*:/m.test(mk) && PIN.test(mk)) hits.push("Makefile");
+  const recipe = makeTestRecipe(read("Makefile") ?? "");
+  if (recipe !== null && PIN.test(recipe)) hits.push("Makefile test target");
   return hits;
 }
 
@@ -108,8 +124,13 @@ function selftest(): void {
   check("wrapper shell pin", pinned({ "package.json": pkg("./scripts/test.sh"), "scripts/test.sh": "xcodebuild test -destination \"$D\"\n" }) === "scripts/test.sh");
   check("-destination-timeout is no pin", pinned({ "package.json": pkg("xcodebuild test -destination-timeout 60") }) === "");
   check("unpinned wrapper", pinned({ "package.json": pkg("bun scripts/test.ts"), "scripts/test.ts": "xcodebuild test -scheme A" }) === "");
-  check("Makefile test target", pinned({ Makefile: "D = platform=iOS Simulator,name=iPhone 17\ntest:\n\txcodebuild test -destination \"$(D)\"\n" }) === "Makefile");
+  check("Makefile test target", pinned({ Makefile: "D = platform=iOS Simulator,name=iPhone 17\ntest:\n\txcodebuild test -destination \"$(D)\"\n" }) === "Makefile test target");
   check("Makefile without test target", pinned({ Makefile: "build:\n\txcodebuild build -destination x\n" }) === "");
+  check("test := is a variable", pinned({ Makefile: "test := -destination x\nbuild:\n\txcodebuild build\n" }) === "");
+  check("pin in another target only", pinned({ Makefile: "test:\n\txcodebuild test -scheme A\n\nbuild:\n\txcodebuild build -destination x\n" }) === "");
+  check("Makefile one-line recipe", pinned({ Makefile: "test: deps ; xcodebuild test -destination x\n" }) === "Makefile test target");
+  check("prerequisite named -destination is no recipe", pinned({ Makefile: "test: -destination\n\txcodebuild test\n" }) === "");
+  check("path outside project ignored", pinned({ "package.json": pkg("bash ../x/test.sh /abs/t.sh"), "../x/test.sh": "-destination x", "/abs/t.sh": "-destination x" }) === "");
   check("bad package.json ignored", pinned({ "package.json": "{" }) === "");
 
   if (failures) process.exit(1);
@@ -125,7 +146,7 @@ if (import.meta.main) {
   if (args.length === 0 || args[0] === "--json") {
     const read = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return null; } };
     for (const hit of pinnedTestEntries(read))
-      process.stderr.write(`[autopilot] warn: ${hit} already pins -destination — run the project's test entry point as is; use $DEST only for raw xcodebuild\n`);
+      process.stderr.write(`[autopilot] warn: ${hit} already pins -destination — run it as is, adding no second -destination; $DEST and SPECKIT_AUTOPILOT_SIM_DESTINATION do not change its device unless it reads its destination from a variable\n`);
   }
   let raw: string;
   if (args[0] === "--json") {

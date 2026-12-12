@@ -269,7 +269,11 @@ SKIP: #182 delivered — https://github.com/imosquera/dotskills/pull/3 (merged)
 
 - **Merged beats open**, so the message names the PR that actually shipped rather
   than whichever was linked first.
-- **Closed-unmerged never counts** — abandoned work must not park an issue forever.
+- **Closed-unmerged never counts** as delivery — abandoned work must not park an
+  issue forever. It is surfaced instead: the picked issue's closed, unmerged PRs
+  follow the verdict as `PRIOR: <n> <url> closed-unmerged head=<branch>: <last PR
+  comment>`, and the run must say why its attempt differs and never reuse that
+  branch name (issue #140).
 - **Draft is reported, not decisive**: an open draft still means someone is on it,
   matching the "existence alone means skip" rule the local checks already follow.
 - **Unresolvable links are ignored** (private repo, deleted PR), so a token that

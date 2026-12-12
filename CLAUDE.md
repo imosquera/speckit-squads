@@ -339,7 +339,12 @@ on first run in a project that still tracks it, so the migration is automatic.
   cleanup net for deliveries that already exist — it scans an issue's own thread for
   PR links, resolves them with `gh pr view --repo`, and skips an issue already
   delivered elsewhere. It never *sources* work from another repo; a finding can only
-  cause a skip. Merged beats open, closed-unmerged never counts, and the script stays
+  cause a skip. Merged beats open, closed-unmerged never counts *as delivery* — but
+  it is no longer ignored: the picked issue's closed, unmerged PRs follow the verdict
+  as `PRIOR: <n> <url> closed-unmerged head=<branch>: <last PR comment>`, so a run
+  doesn't re-implement a fix already measured and closed as not helping, or re-push
+  its branch name (issue #140); the skill carries them into the pick comment, the
+  specify input and a plan "Prior attempts" note. The script stays
   read-only: it emits `DELIVERED: <n> <url> (<state>)` after the verdict and the
   caller parks via `park-issue.ts` — the single writer of `autopilot:blocked` and the
   `AUTOPILOT-BLOCKED:` sentinel, shared by the skill and the wrapper. Both must park:

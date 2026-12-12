@@ -47,8 +47,10 @@
  * The scan reads the issue's own thread — body plus comments, the same fetch
  * `blocked_reason()` already pays for — pulls every `github.com/<owner>/<repo>/pull/<n>`
  * URL out of it, and resolves each with `gh pr view --repo`. A **merged** PR wins over
- * a merely open one; a **closed, unmerged** PR is ignored, since abandoned work must
- * not park an issue forever. Draft status is reported but does not change the verdict:
+ * a merely open one; a **closed, unmerged** PR never parks, since abandoned work must
+ * not park an issue forever — but it is surfaced as a `PRIOR:` line (issue #140), so
+ * a run does not repeat a fix that was already tried and closed. Draft status is
+ * reported but does not change the verdict:
  * an open draft still means someone is on it, matching the "existence alone means skip"
  * rule below.
  *
@@ -127,6 +129,7 @@
  *
  * Plus, after the verdict line, zero or more machine-readable follow-ups:
  *   DELIVERED: 42 https://github.com/o/r/pull/3 (merged)
+ *   PRIOR: 42 https://github.com/o/r/pull/9 closed-unmerged head=042-fix-thing: <last comment>
  *   RESUME: 42 082-fix-thing /path/to/worktree
  *   CLEAN: 42 git worktree remove /path/to/worktree && git branch -D 082-fix-thing
  *
@@ -209,6 +212,19 @@ const CONTINUATION_STOP_RE = new RegExp(
 // absent on purpose — a closed, unmerged PR is abandoned work, and treating it
 // as delivery would park the issue permanently on a dead end.
 const DELIVERED_STATES = ["MERGED", "OPEN"];
+
+// …but a closed, unmerged PR is not *nothing* either. Ignoring it outright let
+// a run re-implement a fix that an earlier PR had already measured and closed
+// with "this didn't help" — the issue body still prescribed that approach — and
+// re-push the old branch name (issue #140). So CLOSED still never parks, but it
+// is surfaced: `PRIOR: <n> <url> closed-unmerged head=<branch>: <closing note>`
+// after the verdict, for the picked issue only. The note is the PR's last
+// comment, flattened to one line and capped here.
+const PRIOR_NOTE_MAX = 160;
+
+/** [url, head branch, closing note] for one closed, unmerged linked PR. */
+type Prior = [string, string, string];
+const _PRIOR_CACHE = new Map<string, Prior[]>();
 
 // Bound on how many linked PRs one issue thread is worth resolving. A chatty
 // thread can accumulate many links; the delivering PR is effectively never the
@@ -899,11 +915,18 @@ function linked_prs(n: PyValue): [string, string, string][] {
  * private repo the token cannot read, a deleted PR), or every linked PR is
  * closed-unmerged — all of which mean "no evidence of delivery", never
  * "definitely not delivered".
+ *
+ * The closed-unmerged ones it passes over are recorded for `prior_lines()`
+ * (issue #140). The same `gh pr view` fetches their head branch and comments,
+ * so surfacing them costs no extra call.
  */
 function delivered_by(n: PyValue): string {
   let fallback = "";
+  const prior: Prior[] = [];
+  _PRIOR_CACHE.set(pyHashKey(n), prior);
   for (const [owner, repo, num] of linked_prs(n)) {
-    const out = io.sh("gh", "pr", "view", num, "--repo", `${owner}/${repo}`, "--json", "state,isDraft,url");
+    const out = io.sh("gh", "pr", "view", num, "--repo", `${owner}/${repo}`,
+      "--json", "state,isDraft,url,headRefName,comments");
     let pr: PyValue;
     try {
       pr = out ? pyJsonLoads(out) : new Map();
@@ -911,14 +934,48 @@ function delivered_by(n: PyValue): string {
       continue;
     }
     const state = asStr(pyOr(pyGet(pr, "state"), ""), "upper").toUpperCase();
-    if (!DELIVERED_STATES.includes(state)) continue;
     const url = pyStr(pyOr(pyGet(pr, "url"), `https://github.com/${owner}/${repo}/pull/${num}`));
+    if (state === "CLOSED") {
+      prior.push([url, pyStr(pyOr(pyGet(pr, "headRefName"), "")), closing_note(pyGet(pr, "comments"))]);
+      continue;
+    }
+    if (!DELIVERED_STATES.includes(state)) continue;
     let detail = state.toLowerCase();
     if (pyTruthy(pyGet(pr, "isDraft"))) detail += ", draft";
     if (state === "MERGED") return `${url} (${detail})`;
     fallback = fallback || `${url} (${detail})`;
   }
   return fallback;
+}
+
+/**
+ * Why a closed PR was closed, as far as its thread says: its last non-empty
+ * comment, whitespace folded to one line and capped at PRIOR_NOTE_MAX code
+ * points. Pure, so `--selftest` drives it directly. Anything that is not a list
+ * of `{body}` objects reads as no comment rather than throwing: this is
+ * context for the run, never a reason to fail the preflight.
+ */
+function closing_note(comments: PyValue): string {
+  const list = Array.isArray(comments) ? comments : [];
+  for (const c of [...list].reverse()) {
+    const body = c instanceof Map ? c.get("body") : undefined;
+    if (typeof body !== "string") continue;
+    const flat = body.split(/\s+/u).filter(Boolean).join(" ");
+    if (!flat) continue;
+    return Array.from(flat).length > PRIOR_NOTE_MAX ? cpSlice(flat, 0, PRIOR_NOTE_MAX - 1) + "…" : flat;
+  }
+  return "no closing comment";
+}
+
+/**
+ * `PRIOR:` lines for issue #N's closed, unmerged linked PRs, in link order.
+ *
+ * Empty unless `delivered_by(n)` ran, i.e. unless `--cross-repo` was passed.
+ * `head=-` when the PR's head branch could not be read.
+ */
+function prior_lines(n: PyValue): string[] {
+  return (_PRIOR_CACHE.get(pyHashKey(n)) ?? []).map(([url, head, note]) =>
+    `PRIOR: ${pyStr(n)} ${url} closed-unmerged head=${head || "-"}: ${note}`);
 }
 
 function blockingOf(labels: Labels): string[] {
@@ -1005,6 +1062,7 @@ function validate_one(issues: PyValue, target: number, cross_repo = false, headl
   // No rank tag here: an explicitly requested issue is worked regardless of
   // where it would have sorted, and printing a rank would suggest otherwise.
   out(`PICK: #${target} "${titleOf(match)}" (explicit)`);
+  for (const line of prior_lines(target)) out(line);
 }
 
 function auto_pick(issues: PyValue, cross_repo = false): void {
@@ -1100,6 +1158,8 @@ function auto_pick(issues: PyValue, cross_repo = false): void {
 
   // After the verdict, never before it: the first line is the caller's contract.
   for (const [n, pr] of delivered) out(`DELIVERED: ${pyStr(n)} ${pr}`);
+  // Only the pick's: a skipped candidate's dead ends are nobody's context.
+  if (pick !== undefined) for (const line of prior_lines(pyItem(pick, "number"))) out(line);
 }
 
 /** Python's wording for why `open(path)` / `json.load` failed. */
@@ -1465,6 +1525,87 @@ function selftest(): void {
     check(live.startsWith("SKIP: #237 in-progress:237-contacts (live — "), live);
   } finally {
     Object.assign(io, real);
+  }
+
+  // Issue #140: a closed, unmerged PR never parks, but it is surfaced with the
+  // note it was closed on, after the verdict, so a run cannot repeat it blind.
+  const note = (...bodies: PyValue[]): string => closing_note(bodies.map((body) => dict({ body })));
+  check(note("first try", "Closed: p95 unchanged,\n\n  reverting.") === "Closed: p95 unchanged, reverting.");
+  // The LAST non-empty comment wins; blank and non-string bodies are skipped.
+  check(note("Closed: didn't help", "   ", null) === "Closed: didn't help");
+  check(note() === "no closing comment");
+  for (const bad of [null, "x", dict({}), [1, "x"]] as PyValue[]) check(closing_note(bad) === "no closing comment", bad);
+  const long = note("é".repeat(PRIOR_NOTE_MAX + 5));
+  check(Array.from(long).length === PRIOR_NOTE_MAX && long.endsWith("…"), long);
+  check(note("é".repeat(PRIOR_NOTE_MAX)) === "é".repeat(PRIOR_NOTE_MAX));
+
+  // `delivered_by` and the verdicts, against stand-ins for `gh issue view` and
+  // `gh pr view`. PR 9 is the failed fix; PR 10 is open (delivers); PR 11 is a
+  // closed PR with no readable head or comments.
+  const PRS: Record<string, PyDict> = {
+    "9": dict({ state: "CLOSED", url: "https://github.com/o/r/pull/9", headRefName: "140-cache-it",
+      comments: [dict({ body: "Measured it: no change.\nClosing." })] }),
+    "10": dict({ state: "OPEN", url: "https://github.com/o/r/pull/10", isDraft: false }),
+    "11": dict({ state: "CLOSED" }),
+  };
+  const ghStub = (threads: Record<string, string>) => (...a: string[]): string => {
+    if (a[1] === "issue") return pyJsonDumps(dict({ body: threads[a[3] as string] ?? "", comments: [] }));
+    if (a[1] === "pr") {
+      check(eqList(a.slice(-2), ["--json", "state,isDraft,url,headRefName,comments"]), a);
+      return pyJsonDumps(PRS[a[3] as string] ?? dict({}));
+    }
+    return "";
+  };
+  const T = { 9140: "Tried https://github.com/o/r/pull/9 and https://github.com/o/r/pull/11",
+    9141: "See https://github.com/o/r/pull/9 then https://github.com/o/r/pull/10" };
+  const reset = (): void => {
+    for (const k of Object.keys(T)) {
+      _THREAD_CACHE.delete(pyHashKey(Number(k)));
+      _PRIOR_CACHE.delete(pyHashKey(Number(k)));
+    }
+  };
+  try {
+    io.sh = ghStub(T);
+    io.liveness = () => ["", "", ""];
+    reset();
+    // Closed-unmerged still never counts as delivery…
+    check(delivered_by(9140) === "");
+    // …but is recorded, in link order, with `-` for an unreadable head.
+    check(eqList(prior_lines(9140), [
+      "PRIOR: 9140 https://github.com/o/r/pull/9 closed-unmerged head=140-cache-it: Measured it: no change. Closing.",
+      "PRIOR: 9140 https://github.com/o/r/pull/11 closed-unmerged head=-: no closing comment",
+    ]), prior_lines(9140));
+    // An open PR still delivers, and the closed one before it is still recorded.
+    check(delivered_by(9141) === "https://github.com/o/r/pull/10 (open)");
+    check(prior_lines(9141).length === 1);
+
+    // Explicit path: the verdict stays the FIRST line, so `head -1` readers and
+    // `autopilot-run.ts`'s `#(\d+)` parse are unchanged, and no PRIOR line can
+    // be mistaken for a DELIVERED park request.
+    reset();
+    const mk = (number: number): PyDict => dict({ number, title: "speed it up", body: "do it", labels: [] });
+    const picked = _capture(() => validate_one([mk(9140)], 9140, true, true)).trimEnd().split("\n");
+    check(picked[0] === 'PICK: #9140 "speed it up" (explicit)', picked);
+    check((picked[0] as string).match(/#([0-9]+)/)?.[1] === "9140", picked);
+    check(picked.slice(1).every((l) => l.startsWith("PRIOR: 9140 ")) && picked.length === 3, picked);
+    // Without --cross-repo nothing is fetched and nothing is surfaced.
+    reset();
+    check(_capture(() => validate_one([mk(9140)], 9140, false, true)) === 'PICK: #9140 "speed it up" (explicit)\n');
+    // A delivered issue is SKIPped and DELIVERED — its dead ends are not context.
+    reset();
+    const skipped = _capture(() => validate_one([mk(9141)], 9141, true, true));
+    check(skipped.startsWith("SKIP: #9141 delivered — ") && !skipped.includes("PRIOR:"), skipped);
+
+    // Auto-pick: the delivered candidate is parked and the next one picked; only
+    // the pick's PRIOR lines follow, after the DELIVERED ones.
+    reset();
+    const auto = _capture(() => auto_pick([mk(9141), mk(9140)], true)).trimEnd().split("\n");
+    check((auto[0] as string).startsWith('PICK: #9140 "speed it up"'), auto);
+    check(auto[1] === "DELIVERED: 9141 https://github.com/o/r/pull/10 (open)", auto);
+    check(auto.slice(2).every((l) => l.startsWith("PRIOR: 9140 ")) && auto.length === 4, auto);
+  } finally {
+    Object.assign(io, real);
+    reset();
   }
 
   out("OK: preflight-issues selftest");

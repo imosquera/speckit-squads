@@ -1,5 +1,6 @@
 # Autopilot extension configuration
-# Copied to .specify/extensions/autopilot/autopilot-config.yml on install
+# Copied to .specify/extensions/autopilot/autopilot-config.yml on install.
+# Commit it: autopilot reads the copy in its worktree, which only has committed files.
 
 # Merge-on-green (issue #128). OFF by default: with this list empty, every run stops
 # at a draft PR and a human merges. List labels whose issues autopilot may merge
@@ -7,7 +8,11 @@
 # An issue labelled `epic` or `on-hold` is never merged, whatever is listed here.
 merge_on_green_labels: []
 
-# Globs (matched against each file the PR changes) that keep a PR a draft even
-# when its issue carries a merge label: infrastructure, deploy and CI config.
+# Globs (matched against each file the PR changes, from the repo root) that keep a
+# PR a draft even when its issue carries a merge label: infrastructure, deploy and
+# CI config. Write `dir/**` for a directory and `**/*.tf` for an extension anywhere:
+# a bare `infra` or `infra/` matches nothing inside it, and `*.tf` only matches
+# top-level files. Use a one-line [a, b] list or "- a" lines; any other shape makes
+# the gate refuse to merge.
 # e.g. ["infra/**", ".github/**", "**/*.tf"]
 merge_on_green_never_paths: []

@@ -17,6 +17,11 @@ eq(listKey("merge_on_green_labels: []\n", "merge_on_green_labels"), [], "empty i
 eq(listKey("merge_on_green_labels:\n  - chore # small\n  # c\n  - docs\nother: 1\n", "merge_on_green_labels"), ["chore", "docs"], "block list");
 eq(listKey("other: [x]\n", "merge_on_green_labels"), [], "absent key");
 eq(listKey("# merge_on_green_labels: [chore]\n", "merge_on_green_labels"), [], "commented-out key is off");
+eq(listKey("merge_on_green_never_paths:\n- infra/**\n- .github/**\n", "merge_on_green_never_paths"), ["infra/**", ".github/**"], "flush-left block list");
+eq(listKey("merge_on_green_never_paths: \"infra/**\"\n", "merge_on_green_never_paths"), ["infra/**"], "single scalar");
+eq(listKey("merge_on_green_never_paths: [\"{infra,ops}/**\", x]\n", "merge_on_green_never_paths"), ["{infra,ops}/**", "x"], "brace group kept whole");
+eq(listKey("merge_on_green_never_paths: [\n  infra/**,\n]\n", "merge_on_green_never_paths"), null, "multi-line bracket list is refused, not empty");
+eq(listKey("merge_on_green_labels:\nother: 1\n", "merge_on_green_labels"), [], "empty key is off");
 
 // decision
 const on = { labels: ["chore"], neverPaths: ["infra/**", ".github/**"] };
@@ -27,7 +32,9 @@ starts(decide(on, ["chore", "epic"], ["src/a.ts"], green), "DRAFT: issue is labe
 starts(decide(on, ["chore", "on-hold"], ["src/a.ts"], green), "DRAFT: issue is labelled on-hold", "on-hold never merges");
 starts(decide(on, ["feature"], ["src/a.ts"], green), "DRAFT: issue carries none of chore", "unlisted label");
 starts(decide(on, ["chore"], ["src/a.ts", "infra/main.tf"], green), "DRAFT: infra/main.tf matches", "infrastructure path");
-starts(decide(on, ["chore"], ["src/a.ts"], []), "DRAFT: no CI checks", "no checks is not green");
+starts(decide(on, ["chore"], ["src/a.ts"], []), "DRAFT: no CI check succeeded", "no checks is not green");
+starts(decide(on, ["chore"], ["src/a.ts"], [{ state: "SKIPPED" }, { state: "NEUTRAL" }]), "DRAFT: no CI check succeeded", "skipped-only is not green");
+starts(decide(on, ["chore"], ["a/b/infra/x"], green), "MERGE: ok", "infra/** is anchored at the root");
 starts(decide(on, ["chore"], ["src/a.ts"], [{ state: "SUCCESS" }, { state: "IN_PROGRESS" }]), "DRAFT: 1 check(s) not green", "pending check");
 starts(decide(on, ["chore"], ["src/a.ts"], [{ state: "FAILURE" }]), "DRAFT: 1 check(s) not green (FAILURE)", "failed check");
 

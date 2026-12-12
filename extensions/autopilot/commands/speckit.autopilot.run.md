@@ -853,21 +853,30 @@ finding was fixed or carries a recorded decision, and nothing is left for the hu
 - no deferred task or creds step.
 
 Any of those keeps the draft, and the final comment already says why. Then set `PR` to
-the number of the PR Step 9 opened, wait for CI, and ask the gate:
+the number of the PR Step 9 opened. **Mark it ready first, then let CI run on the
+ready PR.** Workflows that skip drafts report `SKIPPED` while it is a draft. And
+`--watch` only waits for checks that exist, so give the ones `ready` triggers a
+moment to register:
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 GATE="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/merge-gate.ts"
+gh pr ready "$PR"
+sleep 30
 gh pr checks "$PR" --watch --fail-fast
 bun "$GATE" "$N" "$PR"
 # => MERGE: ok | DRAFT: <reason> | UNKNOWN: <reason>
 ```
-The gate checks the mechanical half. The issue must carry a listed label and must
-not be `epic` or `on-hold`. No changed file may match `merge_on_green_never_paths`.
-Every CI check must be green, and a repo with no checks never qualifies. Anything
-but `MERGE: ok` leaves the draft as it is; quote the reason in the issue. On
-`MERGE: ok`:
+The gate checks the mechanical half:
+- the issue carries a listed label, and is not `epic` or `on-hold`;
+- no changed file matches `merge_on_green_never_paths`;
+- every CI check is green, and at least one succeeded. Skipped-only or no checks
+  never qualifies.
+
+A PR whose file list `gh` truncated, or a config it cannot read, is `UNKNOWN`. On
+anything but `MERGE: ok`, put the PR back with `gh pr ready "$PR" --undo` and quote
+the reason in the issue. On `MERGE: ok`:
 ```bash
-gh pr ready "$PR" && gh pr merge "$PR" --squash
+gh pr merge "$PR" --squash
 gh issue view "$N" --json state -q .state          # must print CLOSED
 ```
 Then run `/speckit-git-clean` for the worktree from the primary checkout. Its
@@ -875,6 +884,7 @@ landed-check gates the deletion again. If `gh pr merge` refuses (branch protecti
 wants an approving review, or a conflict appeared), put the PR back to draft with
 `gh pr ready "$PR" --undo` and say why in the issue. Never force it with `--admin`.
 If the issue is still open after the merge, close it with a comment naming the PR.
+The spec stays unarchived, exactly as when a human merges the draft.
 
 ## Stop conditions (hard blockers only)
 

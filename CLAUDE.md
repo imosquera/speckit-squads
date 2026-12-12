@@ -364,7 +364,9 @@ on first run in a project that still tracks it, so the migration is automatic.
   draft PR stays the default; `merge_on_green_labels` in `autopilot-config.yml` ships
   empty. `merge-gate.ts` decides the mechanical half (a listed label, never `epic`/
   `on-hold`, no changed file under `merge_on_green_never_paths`, every CI check green
-  — **no checks is not green**); the coordinator owns the judgment half (gates, no
+  and at least one SUCCESS — skipped-only or no checks is not green; a truncated
+  file list or an unparseable config is `UNKNOWN`, never "nothing protected"). The
+  PR is marked ready **before** CI is judged, since draft-skipping workflows report SKIPPED); the coordinator owns the judgment half (gates, no
   open review or delta finding, no unfinished rebase). A refused `gh pr merge` goes
   back to draft, never `--admin`. `selftest-merge-gate.ts` is the check.
   Plus `/speckit-autopilot-schedule` to put `.run` on a recurring launchd timer (default every 2h, configurable; opt-in, macOS-only)

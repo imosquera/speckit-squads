@@ -18,18 +18,33 @@ const NEVER_LABELS = new Set(["epic", "on-hold", "on hold"]);
 export type Cfg = { labels: string[]; neverPaths: string[] };
 export type Check = { state: string };
 
-/** `key: [a, b]` or a `key:` block list of `- a` lines; [] when absent. */
-export function listKey(yml: string, key: string): string[] {
-  const unq = (s: string) => s.trim().replace(/^["']|["']$/g, "");
-  const inline = new RegExp(`^${key}:\\s*\\[(.*)\\]\\s*(#.*)?$`, "m").exec(yml);
-  if (inline) return (inline[1] ?? "").split(",").map(unq).filter(Boolean);
-  const block = new RegExp(`^${key}:\\s*(#.*)?\\n((?:[ \\t]+-.*\\n?|[ \\t]*#.*\\n?)*)`, "m").exec(yml);
-  if (!block) return [];
-  return (block[2] ?? "")
-    .split("\n")
-    .map((l) => /^\s+-\s*([^#]*)/.exec(l)?.[1] ?? "")
-    .map(unq)
-    .filter(Boolean);
+/**
+ * A list-valued key: `key: [a, b]`, a `key:` block of `- a` lines (indented or
+ * not), or a single scalar `key: a`. [] when the key is absent or empty; null
+ * when it is present but not one of those shapes (a bracket list spread over
+ * lines, say). Null is a refusal, never "no entries": an unreadable
+ * never-paths list must not read as "nothing is protected".
+ */
+export function listKey(yml: string, key: string): string[] | null {
+  const unq = (s: string) => s.trim().replace(/^["']|["']$/g, "").trim();
+  const lines = yml.split("\n");
+  const at = lines.findIndex((l) => l.startsWith(`${key}:`));
+  if (at < 0) return [];
+  const rest = (lines[at] ?? "").slice(key.length + 1).replace(/\s+#.*$/, "").trim();
+  if (rest.startsWith("[")) {
+    if (!rest.endsWith("]")) return null;
+    // Split on commas outside {a,b} brace groups.
+    return rest.slice(1, -1).split(/,(?![^{]*\})/).map(unq).filter(Boolean);
+  }
+  if (rest) return [unq(rest)];
+  const items: string[] = [];
+  for (const l of lines.slice(at + 1)) {
+    if (/^\s*(#.*)?$/.test(l)) continue;
+    const m = /^\s*-\s*(.*?)(\s+#.*)?$/.exec(l);
+    if (!m) break;
+    items.push(unq(m[1] ?? ""));
+  }
+  return items.filter(Boolean);
 }
 
 /** The whole decision, pure so the selftest can drive it. */
@@ -44,9 +59,10 @@ export function decide(cfg: Cfg, labels: string[], files: string[], checks: Chec
     const hit = files.find((f) => new Bun.Glob(glob).match(f));
     if (hit) return `DRAFT: ${hit} matches merge_on_green_never_paths ${glob}`;
   }
-  if (checks.length === 0) return "DRAFT: no CI checks reported — nothing to be green";
   const bad = checks.filter((c) => !["SUCCESS", "NEUTRAL", "SKIPPED"].includes(c.state));
   if (bad.length) return `DRAFT: ${bad.length} check(s) not green (${[...new Set(bad.map((c) => c.state))].join(", ")})`;
+  // Skipped/neutral alone prove nothing: a workflow that skips drafts reports SKIPPED.
+  if (!checks.some((c) => c.state === "SUCCESS")) return "DRAFT: no CI check succeeded — nothing to be green";
   return "MERGE: ok";
 }
 
@@ -73,17 +89,24 @@ if (import.meta.main) {
   } catch {
     // no config: off
   }
-  const cfg = { labels: listKey(yml, "merge_on_green_labels"), neverPaths: listKey(yml, "merge_on_green_never_paths") };
+  const labels = listKey(yml, "merge_on_green_labels");
+  const neverPaths = listKey(yml, "merge_on_green_never_paths");
+  if (labels === null || neverPaths === null)
+    unknown(`autopilot-config.yml: ${labels === null ? "merge_on_green_labels" : "merge_on_green_never_paths"} is not a one-line [a, b] or a "- a" list`);
+  const cfg = { labels: labels!, neverPaths: neverPaths! };
   if (cfg.labels.length === 0) {
     console.log(decide(cfg, [], [], []));
     process.exit(1);
   }
   try {
     const i = gh("issue", "view", issue!, "--json", "labels") as { labels: { name: string }[] };
-    const p = gh("pr", "view", pr!, "--json", "files,statusCheckRollup") as {
+    const p = gh("pr", "view", pr!, "--json", "files,changedFiles,statusCheckRollup") as {
       files: { path: string }[];
+      changedFiles: number;
       statusCheckRollup: { conclusion?: string; state?: string; status?: string }[];
     };
+    // gh caps `files` at 100; a never-path past the cap must not go unchecked.
+    if (p.files.length < p.changedFiles) unknown(`PR changes ${p.changedFiles} files, gh listed ${p.files.length}`);
     // CheckRun carries status/conclusion; StatusContext carries state.
     const checks = p.statusCheckRollup.map((c) => ({
       state: (c.status && c.status !== "COMPLETED" ? c.status : (c.conclusion ?? c.state ?? "")).toUpperCase(),

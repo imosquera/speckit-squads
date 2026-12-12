@@ -253,6 +253,11 @@ check("plan: a negation AFTER the path does not exempt real work in it -> 1", ()
   return flags(run(PLAN, d), ["plan.md:3", "infra/**"], [], "trailing 'unchanged' exempted a real touch");
 });
 
+check("plan: a negation does not carry past its clause to a later mention -> 1", () => {
+  const d = planFeature("p4d", { "plan.md": "# Plan\n\n- No change under `infra/**`; edit `infra/x.tf`\n" });
+  return flags(run(PLAN, d), ["plan.md:3", "infra/**"], [], "a negated first mention exempted a real touch later on the line");
+});
+
 check("plan: a restating ## Scope section is exempt, but later prose is not -> 1", () => {
   const d = planFeature("p5", {
     "plan.md": "# Plan\n\n## Scope\n\n- `firestore.rules`\n- `infra/**`\n\n## Steps\n\n- edit `infra/main.tf`\n",

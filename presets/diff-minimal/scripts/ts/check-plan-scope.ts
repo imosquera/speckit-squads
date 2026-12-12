@@ -109,8 +109,13 @@ function checkDir(arg: string): number {
       if (exemptUntil !== null) continue;
       if (NEGATION.test(line)) continue;
       for (const [listed, pat] of patterns) {
-        const m = pat.exec(line);
-        if (m && !NEGATED_BEFORE.test(line.slice(0, m.index))) {
+        // Every mention must be negated, each within its own clause: "No change
+        // under `infra/**`; edit `infra/x.tf`" is still real work in infra/.
+        // Lazy globs, so a greedy `**` cannot swallow the later mention into the first.
+        const lazy = pat.source.replaceAll(".*", ".*?").replaceAll("[^/]*", "[^/]*?");
+        const touched = Array.from(line.matchAll(new RegExp(lazy, pat.flags + "g")))
+          .some((m) => !NEGATED_BEFORE.test(line.slice(0, m.index).split(/;|\.\s/).pop()!));
+        if (touched) {
           // A folded block can be a whole paragraph; keep the report readable.
           let text = strip(line);
           const cps = Array.from(text);

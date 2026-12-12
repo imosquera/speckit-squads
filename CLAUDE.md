@@ -217,9 +217,16 @@ on first run in a project that still tracks it, so the migration is automatic.
   the Operating contract routes every would-be question one of two ways. Either the
   coordinator answers it (clarify, Step 2.5, hook prompts, a sibling command's
   picker), or, for an owner-gated decision, it parks the issue through `park-issue.ts`
-  with the question, a recommendation and the options on the one reason line, removes
-  `autopilot:claimed` and exits. A run that asked in chat left an issue claimed with
-  nobody to answer (issue #144).
+  with the question, a recommendation, the options and the owner's instructions on
+  the one reason line (passed through a quoted heredoc), removes `autopilot:claimed`
+  and exits. WIP is committed on the feature branch, never discarded or pushed, and
+  the reason carries the exact `git worktree remove … && git branch -D …` command:
+  `liveness()` skips an issue with a leftover branch or worktree, so clearing the
+  label alone would not make it pickable again. Step 2.5 reads the owner's reply
+  after the park comment as a binding answer, and with no reply it parks again
+  without re-deriving the question. A run that asked in chat left an issue claimed
+  with nobody to answer (issue #144). Launchers other than `autopilot-run.ts` must
+  export the variable themselves.
   **A run is bound to one repo and one checkout in both directions.** Input and
   schedule always were (`gh issue list` with no `--repo`; one launchd plist per repo
   root). Output was not: nothing checked where the *fix* had to land, so an issue

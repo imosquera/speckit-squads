@@ -78,9 +78,15 @@ the blocker is actually resolved.
 A decision only the owner can make is parked the same way when the run is
 unattended (`SPECKIT_AUTOPILOT_UNATTENDED=1`). An example is whether user-typed
 text may go to a third-party API without a consent step. The run never asks in
-chat. It puts the question, a recommendation and the options on the marker line
-through `park-issue.ts`, removes `autopilot:claimed`, and exits. The owner answers
-on the issue and clears the label (issue #144).
+chat. If it already has a worktree, it commits its work on the feature branch first
+and leaves the branch alone: a leftover branch or worktree keeps the issue skipped as
+in progress even with the label gone. It then writes one reason line through
+`park-issue.ts`: the question, a recommendation, the options, and what to do. The
+owner replies with an option, clears `autopilot:blocked`, and runs the
+`git worktree remove … && git branch -D …` command from that line. The run removes
+`autopilot:claimed` and exits. The next run reads the reply as a binding answer, or
+parks again if there is none (issue #144). Any launcher other than `autopilot-run.ts`
+must export `SPECKIT_AUTOPILOT_UNATTENDED=1` for this to apply.
 
 ## One run, one repository
 

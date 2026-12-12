@@ -64,7 +64,9 @@ independently.
     [Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask).
   An unattended run once asked such a question in chat and stopped. Nobody saw it, and
   the issue stayed claimed until a human read the session log (issue #144).
-  Attended runs still ask.
+  Attended runs still ask. The variable is the only signal, so any launcher other
+  than `autopilot-run.ts` (another scheduler, a CI job, a bare `claude -p`) must
+  export `SPECKIT_AUTOPILOT_UNATTENDED=1` itself for this rule to apply.
 - **Optional lifecycle hooks run by default — `optional` is not `skip`.** Every
   registered `before_*` / `after_*` hook is part of the pipeline a human-driven run
   would get; `optional: true` in a manifest means "may be declined", not "skip when
@@ -586,6 +588,24 @@ mismatched numbering.
 
 ## Step 2.5 — Is this small enough to skip the ceremony?
 
+**First, read any owner decision an earlier run parked.** If the thread has an
+`AUTOPILOT-BLOCKED: owner decision:` comment, print the newest one and everything
+after it:
+
+```bash
+gh issue view "$N" --json comments --jq '.comments
+  | (map(.body | test("AUTOPILOT-BLOCKED: owner decision:")) | rindex(true)) as $i
+  | if $i == null then empty else .[$i:][] | "--- \(.createdAt)\n\(.body)" end'
+```
+
+Empty output means there is no earlier decision; go on. Otherwise a human reply
+after the park comment (not one of autopilot's own `🤖` or park comments) is a
+**binding answer**. Apply it in every step it touches. Add it, with the park
+comment, to the Jev `--issue` file below. Cite it in Step 4's Clarifications comment
+(or in the fast-path decision comment) as `Q → A — owner, <comment date>`. If there
+is no reply, don't re-derive the question: park again with the same reason, as in
+[Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask), and stop.
+
 **A one-line fix does not need a spec, a plan, and a task list.** Producing four
 documents for a three-line change is the ceremony costing more than the work, and
 it buries the actual diff in a review. Decide once, here, before Step 3.
@@ -716,7 +736,8 @@ cases).
 If a question is **irreducibly ambiguous AND a wrong guess is irreversible** (e.g.
 "delete which production dataset?"), or **only the owner may answer it**, that's a
 hard blocker — see Stop conditions. Unattended, it is parked with its options, never
-asked in chat.
+asked in chat. An owner answer Step 2.5 found in the thread is not a question any
+more: apply it and cite it.
 
 ## Step 4.5 — `tooling` / `p3` skip plan and tasks
 
@@ -994,8 +1015,15 @@ script's `BLOCK` set, so this is the one write that ends the loop:
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
-bun "$PARK_SCRIPT" "$N" "<ONE-LINE reason, self-contained, no leading formatting>"
+REASON="$(cat <<'EOF'
+<ONE-LINE reason, self-contained, no leading formatting>
+EOF
+)"
+bun "$PARK_SCRIPT" "$N" "$REASON"
 ```
+
+The quoted heredoc keeps the reason literal. Inline in double quotes, a backticked
+path in it would run as a command and a `$` would expand.
 
 `park-issue.ts` is the single writer of the label and the `AUTOPILOT-BLOCKED:`
 sentinel — the unattended wrapper writes the same park through it — so the strings
@@ -1011,6 +1039,9 @@ context ("fix target `~/.claude/skills/hindsight/hindsight.py` resolves outside
 any git repo"), and put the narrative in the paragraph below it, not on the
 marker line. Comment first, then label: if the label write lands and the comment
 doesn't, the next run reports a blocker with no recorded reason.
+An owner decision parked unattended is the one exception to the "post what you
+found" and narrative rules: its park comment is the whole post (see
+[Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask)).
 
 Order matters on the way out too — add `autopilot:blocked` and remove
 `autopilot:claimed`. Leaving the claim on would also block the issue, but it
@@ -1028,28 +1059,47 @@ stopping is "a human would be angry I proceeded," not "this got hard."
 
 A run under `SPECKIT_AUTOPILOT_UNATTENDED=1` can reach a decision only the owner can
 make, at any step. Park the issue instead of asking. The park comment holds the whole
-decision, so it is the only comment for this stop. Don't post a separate "what I
-found" comment as well:
+decision, so it is the only comment for this stop. It replaces the "post what you
+found" comment and the narrative paragraph the general rules above ask for.
+
+**First, keep the work and leave a way out.** A leftover `NNN-slug` branch or
+worktree makes `preflight-issues.ts` skip the issue as in progress on every tick,
+even after the owner clears `autopilot:blocked`, and Step 2.0 never resumes one. So:
+
+1. If Step 2 already created the worktree, commit the run's own changes on the
+   feature branch, by path, as in Step 8 (never `git add -A`, never discard
+   anything). Do not push it: a remote branch counts as in progress too.
+2. Write the exact cleanup command into the reason, with the real path and branch,
+   plus the tip commit so the work can still be recovered after `-D`. Never run that
+   command yourself.
+
+With no worktree yet (the decision came up before Step 2), leave out the WIP and
+cleanup parts.
+
+Pass the reason through a quoted heredoc, never inline in double quotes. Backticks
+there run as command substitution and `$` expands, so `$20/mo` turns into `0/mo`:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
-bun "$PARK_SCRIPT" "$N" \
-  "owner decision: <the question>? Recommend (b) <option>, because <why>. Options: (a) <option>; (b) <option>; (c) <option>" \
-  --title "❓ **Owner decision needed**"
+REASON="$(cat <<'EOF'
+owner decision: <the question>? Recommend (b) <option>, because <why>. Options: (a) <option>; (b) <option>; (c) <option>. WIP is committed at <sha> on <branch>. To answer: reply with (a), (b) or (c), clear autopilot:blocked, and run `git worktree remove <worktree-path> && git branch -D <branch>`
+EOF
+)"
+bun "$PARK_SCRIPT" "$N" "$REASON" --title "❓ **Owner decision needed**"
 gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
 ```
 
 - **Put the question and the recommendation first.** The reason is one line, since
   `park-issue.ts` folds newlines, and `preflight-issues.ts` replays only its first
   160 characters when someone re-runs `/speckit-autopilot-run N`. The options go
-  after them on the same line.
+  after them, and the owner's instructions (reply, clear the label, run the cleanup)
+  go last.
 - **Give two to four concrete options** the owner can answer with a letter, and say
   which one you would pick and why.
-- **Then exit cleanly.** Leave the worktree as it is, as on every stop. End with a
-  report that names the parked question, not with a question. The owner replies on
-  the issue and clears `autopilot:blocked`, and the next run finds the reply in the
-  thread.
+- **Then exit cleanly.** End with a report that names the parked question, not
+  with a question. The next run reads the owner's reply as a binding answer (see
+  [Step 2.5](#step-25--is-this-small-enough-to-skip-the-ceremony)).
 
 ## Why it's built this way
 

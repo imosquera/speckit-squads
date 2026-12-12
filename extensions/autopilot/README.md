@@ -52,7 +52,7 @@ things and are cleaned up by different actors.
 
 | Label | Lifetime | Written by | Cleared by |
 |---|---|---|---|
-| `autopilot:claimed` | **transient** — one run | the skill body, once, at Step 1 | the skill on every exit path; `autopilot-run.ts`'s exit handler as a safety net if the session dies ungracefully |
+| `autopilot:claimed` | **transient** — one run | the skill body, once, at Step 1, via `claim-issue.ts` | the skill on every exit path; `autopilot-run.ts`'s exit handler as a safety net if the session dies ungracefully |
 | `autopilot:blocked` | **durable** — until the blocker is fixed | the skill body, on a hard non-recoverable stop | **a human**, deliberately |
 
 Both are in `preflight-issues.ts`'s `BLOCK` set, so a labelled issue is skipped by
@@ -121,8 +121,9 @@ backlog and then had to unwind it (issue #48). The guard is read-only and
 deterministic; the claim is a write other runs can see, so the cheap check goes
 first. The unclaimed window that widens is closed after the write instead of by
 ordering: `gh issue edit --add-label` is not a compare-and-swap, but adding a label
-that is already there emits no `labeled` timeline event, so the claim block compares
-the newest such event before and after its own edit and yields — leaving the label
+that is already there emits no `labeled` timeline event, so `claim-issue.ts` — the
+one writer of the claim, called by the skill instead of inline bash (issue #147) —
+compares the newest such event before and after its own edit and yields — leaving the label
 in place, since it is the other run's — when they match. Beneath that, the
 single-flight lock still serializes this machine's ticks and Step 2.0's liveness
 re-check still closes the residual window.

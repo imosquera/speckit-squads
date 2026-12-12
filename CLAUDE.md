@@ -242,12 +242,13 @@ on first run in a project that still tracks it, so the migration is automatic.
   deterministic; the claim is a write other runs can see, so the cheap check goes
   first. The wider unclaimed window that buys is closed **after** the write rather
   than by ordering, because `gh issue edit --add-label` is not a compare-and-swap:
-  adding a label that is already present emits no `labeled` timeline event, so the
-  claim block reads the newest such event before and after its own edit and yields
-  (leaving the label alone — it is the winner's) when the two match. Unreadable
-  timeline means proceed, since a missing extra layer is not worse than the state
+  adding a label that is already present emits no `labeled` timeline event, so
+  `claim-issue.ts` (the one writer of the claim — the skill calls it, never inline
+  bash, issue #147) reads the newest such event before and after its own edit and
+  exits 1 to yield (leaving the label alone — it is the winner's) when the two
+  match. Unreadable timeline means proceed, since a missing extra layer is not worse than the state
   before it existed. Under it, the wrapper's single-flight lock and Step 2.0's
-  re-check still cover the rest.
+  re-check still cover the rest. `selftest-claim-issue.ts` is the check.
   **An existing branch or worktree is reported with evidence, not as a bare
   verdict.** `SKIP: #N in-progress:<branch>` gave an operator who had just created
   that worktree himself nothing to act on, and staleness had to be judged by hand in

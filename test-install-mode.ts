@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Self-check for install.ts's preset selection: the pure selectPresets() for every
-// stack (none/ts/ios/both) and presetPriority(). Run: ./test-install-mode.ts
-import { presetPriority, selectPresets } from "./scripts/manifest.ts";
+// stack (none/ts/ios/both), presetPriority() and planPython(). Run: ./test-install-mode.ts
+import { planPython, presetPriority, selectPresets } from "./scripts/manifest.ts";
 
 let failures = 0;
 const eq = (a: unknown, b: unknown, msg: string): void => {
@@ -48,6 +48,18 @@ eq(presetPriority(P, "tdd-ios"), 11, "tdd-ios inherits tdd");
 eq(presetPriority(P, "parse-dont-validate-ios"), 9, "pdv-ios inherits pdv");
 eq(presetPriority(P, "tdd-special-ios"), 3, "own entry wins");
 eq(presetPriority(P, "diff-minimal"), 10, "default");
+
+// planPython: core's interpreter choice, then whether it has PyYAML (issue #129)
+const fake = (have: Record<string, string[]>) => (py: string, code: string) =>
+  (have[py] ?? []).some((c) => code.startsWith(c));
+const py3 = ["import sys"], py3yaml = ["import sys", "import yaml"];
+eq(planPython({}, fake({ python3: py3yaml })), "python3", "python3 with yaml");
+eq(planPython({}, fake({ python3: py3, python: py3yaml })), null, "python3 without yaml: core never tries python");
+eq(planPython({}, fake({ python: py3yaml })), "python", "no python3: python");
+eq(planPython({ SPECKIT_PYTHON_EXECUTABLE: "/v/py" }, fake({ "/v/py": py3yaml, python3: py3 })), "/v/py", "override with yaml wins");
+eq(planPython({ SPECKIT_PYTHON: "/v/py" }, fake({ "/v/py": py3, python3: py3yaml })), "python3", "override without yaml falls back");
+eq(planPython({}, fake({})), null, "no python at all");
+eq(planPython({ SPECKIT_PYTHON: "/v/py2" }, fake({ "/v/py2": ["import yaml"], python3: py3 })), null, "python 2 override skipped, as core does");
 
 if (failures) {
   console.error(`${failures} failure(s)`);

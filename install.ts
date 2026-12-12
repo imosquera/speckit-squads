@@ -11,7 +11,7 @@
 // Usage: ./install.ts [--force] [--ts] [--ios] <project-dir>
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { KINDS, type Stack, cmp, manifests, presetPriority, selectPresets } from "./scripts/manifest.ts";
+import { KINDS, type Stack, cmp, manifests, planPython, presetPriority, selectPresets } from "./scripts/manifest.ts";
 
 const REPO_DIR = import.meta.dir;
 const BUN = process.execPath;
@@ -209,6 +209,22 @@ for (const [kind] of KINDS) {
 // repo's CLAUDE.md, so the command -> script index is generated into the project.
 if (Bun.spawnSync([BUN, join(REPO_DIR, "scripts/gen-agent-index.ts"), REPO_DIR, PROJECT_DIR], { stdio: ["inherit", "inherit", "inherit"] }).exitCode !== 0)
   exit = 1;
+
+// Core /speckit-plan composes preset templates with Python + PyYAML, and nothing else
+// checks for it: setup-plan dies mid-run, and a hand-copied template drops every
+// plan-phase preset (issue #129). A warning, not a failure: the install itself worked.
+const runs = (py: string, code: string): boolean => {
+  try {
+    return Bun.spawnSync([py, "-c", code], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  } catch {
+    return false; // not on PATH
+  }
+};
+if (!planPython(process.env, runs))
+  console.log(
+    "\nwarning: no Python 3 with PyYAML — /speckit-plan cannot compose preset templates and every plan-phase preset is dropped.\n" +
+      "  fix: python3 -m pip install pyyaml   (or: uv pip install --system pyyaml; or point SPECKIT_PYTHON_EXECUTABLE at a Python that has it)",
+  );
 
 console.log(`\nDone. Target: ${PROJECT_DIR}`);
 process.exit(exit);

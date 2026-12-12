@@ -163,6 +163,23 @@ step after writing code is worse than one that never starts.
        `SPECKIT_AUTOPILOT_SIM_DESTINATION` (any `-destination` string) to pin a
        device instead of the auto-pick (booted iPhone, else an iPhone on the newest
        iOS runtime).
+7. **PyYAML for `/speckit-plan`.** Core's `setup-plan` composes the preset plan
+   templates with Python + PyYAML. Without it, the plan dies with `PyYAML is required
+   to resolve preset template composition`, and copying the template by hand drops
+   every plan-phase preset without a word (issue #129). This check picks the
+   interpreter the way core does: the override only if it is Python 3 with PyYAML,
+   otherwise the first Python 3 of `python3`/`python`:
+   ```bash
+   V3='import sys; raise SystemExit(sys.version_info.major != 3)'
+   v3() { [ -n "$1" ] && command -v "$1" >/dev/null && "$1" -c "$V3" 2>/dev/null; }
+   PY="${SPECKIT_PYTHON_EXECUTABLE:-${SPECKIT_PYTHON:-}}"
+   v3 "$PY" && "$PY" -c 'import yaml' 2>/dev/null || { PY=; for p in python3 python; do v3 "$p" && PY=$p && break; done; }
+   [ -n "$PY" ] && "$PY" -c 'import yaml' 2>/dev/null && echo "PyYAML: ok ($PY)" || echo "PyYAML: MISSING"
+   ```
+   `PyYAML: MISSING` is a **Missing capability** stop, made before anything is picked or
+   claimed. Name the fix: `python3 -m pip install pyyaml`, or point
+   `SPECKIT_PYTHON_EXECUTABLE` at a Python that has it. Never work around it
+   mid-plan.
 
 ## Step 1 — Pick the highest-ranked eligible issue (or validate the given one)
 

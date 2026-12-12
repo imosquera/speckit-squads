@@ -26,7 +26,7 @@ specify preset add --from https://github.com/Quratulain-bilal/spec-kit-preset-ex
 - **Explicit over implicit**: All dependencies are declared per-task, including cross-phase references — no implicit phase-boundary assumptions
 - **Task IDs are declaration order**: Sequential identifiers (T001, T002...) follow declaration order; actual execution order is derived from the Wave DAG
 - **`[P]` with dependencies**: Tasks marked `[P]` can run in parallel with other ready tasks once their listed dependencies are satisfied
-- **`[P]` for every file-disjoint task**: A task whose file set is disjoint from every other task in its wave MUST carry `[P]`, and one that shares a file with another task in its wave must not — `/speckit-implement` fans out only `[P]` tasks, so an unmarked disjoint task runs inline for nothing
+- **`[P]` for every file-disjoint task**: A task whose file set (every file it actually edits, all named in its description) is disjoint from those of the other tasks in its wave MUST carry `[P]`; one that shares a file with another task in its wave, whose files can't all be named, or that is alone in its wave stays unmarked — `/speckit-implement` fans out only `[P]` tasks, so an unmarked disjoint task runs inline for nothing
 - **`[Story?]` optionality**: Story label is required only for user story phases, not Setup/Foundational/Polish phases
 - **Complete Wave DAG**: All sample tasks (US1, US2, US3) appear in the DAG — no partial excerpts
 - **Monotonic IDs in DAG**: Task IDs within each wave are monotonically ordered to avoid confusion

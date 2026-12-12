@@ -355,7 +355,9 @@ specify extension add --dev /path/to/speckit-squads/extensions/autopilot
 Installs are copies. `install.ts` stamps the project with the source commit
 (`.specify/speckit-squads-install.json`), and preflight step 8 runs
 `scripts/ts/install-stamp.ts` to say once when that copy is behind, with the
-`install.ts --force` command to refresh it and the `#N:` fixes it is missing (issue #146).
+`install.ts --force` command to refresh it and the `#N:` changes it is missing (issue #146).
+It compares against the source's default branch, not its checkout, and only the pathless
+`summary:` line goes into issue comments.
 Run it by hand any time: `bun .specify/extensions/autopilot/scripts/ts/install-stamp.ts`.
 
 ## Optional: name each session after its issue (SessionStart hook)

@@ -193,15 +193,22 @@ directory into the project (`shutil.copytree`) for both presets and extensions. 
 therefore **not** picked up live — re-run `./install.ts --force <project>` to refresh a consumer.
 
 So that a stale copy is noticed, `install.ts` stamps the project with where it came from
-(issue #146): `.specify/speckit-squads-install.json` holds this repo's main checkout path and,
-per item it actually copied, the source commit, whether the tree was dirty, and the
-`--ts`/`--ios` flags. A plain run that finds an item already installed leaves that item's entry
-alone, since the copy did not change. The autopilot preflight runs
-`.specify/extensions/autopilot/scripts/ts/install-stamp.ts`, which you can run by hand too. When
-the source checkout has moved past the stamped commit, it prints the update command with the flags
-repeated, and the `#N:` fixes landed since then (read from `git log` here, with no `gh` call). A
-missing stamp, a source not on this machine, or an unknown commit prints one `INSTALL: unknown`
-line and is never an error. `specify` has no status verb we could extend, so the script is the check.
+(issue #146). `.specify/speckit-squads-install.json` holds this repo's main checkout path, with
+`$HOME` as `~`. Per item, it holds the source commit it was copied from (unknown for an item a
+run found installed and left alone), whether the tree was dirty, and the `--ts`/`--ios` flags.
+
+The autopilot preflight runs `.specify/extensions/autopilot/scripts/ts/install-stamp.ts`, which
+you can run by hand too. It compares the stamp with the source's default branch as last fetched
+(`origin/HEAD`, else `main`), not with whatever branch the checkout is on, and fetches nothing.
+When the copy is behind, it prints:
+- the update command, with the flags repeated, plus a `switch`/`pull --ff-only` when the
+  checkout is not on that tip;
+- a pathless summary for issue comments;
+- the `#N:` changes landed since then, read from `git log` here with no `gh` call.
+
+A missing stamp, a source not on this machine, or an unknown commit prints one
+`INSTALL: unknown` line and is never an error. `specify` has no status verb we could extend, so
+the script is the check.
 
 The repo's own JavaScript tooling is TypeScript run by [bun](https://bun.sh) and typechecked by
 TypeScript 7: run `bun install` once in the checkout, then `bun run typecheck`. The install pre-flight

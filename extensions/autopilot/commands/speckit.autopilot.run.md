@@ -468,12 +468,17 @@ bun "$CLAIM_SCRIPT" "$N"
 # => "CLAIMED: #42"  (exit 0 — the claim is yours)
 #    "YIELD: #42 was already claimed by another run at <time> by <login> — yielding"  (exit 1)
 #    "FAILED: claim failed on #42 — stopping rather than risk a collision"  (exit 1)
+#    usage error (bad or missing issue number)  (exit 2)
 ```
 
-Only `CLAIMED:` means proceed; on `YIELD:` or `FAILED:` stop and report the line.
+Only `CLAIMED:` means proceed; on `YIELD:`, `FAILED:` or exit 2 stop and report
+the line.
 Two rules make that check safe to act on. **When you yield, do not remove the
 label** — it is the other run's claim, and the cleanup snippets below apply only to
-a claim you won (a `FAILED:` write never added one). And when the timeline is
+a claim you won. Leave it after `FAILED:` too: a request that timed out may still
+have applied the label, but whether it did, and for whom, is unknown, and a stale
+claim costs a human one label removal where stripping another run's claim causes
+a double run. And when the timeline is
 unreadable (the call failed, no network, a token without the scope), the script
 **proceeds** and says so (`CLAIMED: #42 — timeline unreadable, race check
 skipped`): the verification is an added layer, and losing it leaves you exactly
@@ -995,8 +1000,11 @@ the user only when continuing would be reckless or is impossible:
 Two distinct pieces of state, and getting only the first one right is what made
 issue #32 re-pick a single issue in **10 consecutive sessions**.
 
-**Always** remove the claim — a stuck claim on a dead run would block the issue
-forever:
+**Always** remove a claim you won — a stuck claim on a dead run would block the
+issue forever. The one exception is a Step 1 claim that printed `YIELD:` or
+`FAILED:`: that label is not yours (or not known to be), so leave it in place.
+Under `autopilot-run.ts` the same rule holds for its exit-handler safety net,
+which unclaims only an issue `claim-issue.ts` recorded as this run's `CLAIMED:`.
 ```bash
 gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
 ```

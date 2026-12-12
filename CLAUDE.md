@@ -246,9 +246,14 @@ on first run in a project that still tracks it, so the migration is automatic.
   `claim-issue.ts` (the one writer of the claim — the skill calls it, never inline
   bash, issue #147) reads the newest such event before and after its own edit and
   exits 1 to yield (leaving the label alone — it is the winner's) when the two
-  match. Unreadable timeline means proceed, since a missing extra layer is not worse than the state
-  before it existed. Under it, the wrapper's single-flight lock and Step 2.0's
-  re-check still cover the rest. `selftest-claim-issue.ts` is the check.
+  match. Unreadable timeline (either read failing, even part-way through
+  pagination) means proceed, since a missing extra layer is not worse than the
+  state before it existed. Under it, the wrapper's single-flight lock and Step
+  2.0's re-check still cover the rest. The wrapper's exit handler unclaims only
+  an issue `claim-issue.ts` recorded as CLAIMED in the file named by
+  `$SPECKIT_AUTOPILOT_CLAIM_FILE`; it used to unclaim whatever it had picked, so a
+  run that yielded stripped the winner's label and a third tick could pick the
+  issue again. `selftest-claim-issue.ts` is the check.
   **An existing branch or worktree is reported with evidence, not as a bare
   verdict.** `SKIP: #N in-progress:<branch>` gave an operator who had just created
   that worktree himself nothing to act on, and staleness had to be judged by hand in

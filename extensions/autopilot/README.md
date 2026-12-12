@@ -52,7 +52,7 @@ things and are cleaned up by different actors.
 
 | Label | Lifetime | Written by | Cleared by |
 |---|---|---|---|
-| `autopilot:claimed` | **transient** — one run | the skill body, once, at Step 1, via `claim-issue.ts` | the skill on every exit path; `autopilot-run.ts`'s exit handler as a safety net if the session dies ungracefully |
+| `autopilot:claimed` | **transient** — one run | the skill body, once, at Step 1, via `claim-issue.ts` | the skill on every exit path; `autopilot-run.ts`'s exit handler as a safety net if the session dies ungracefully — only for an issue `claim-issue.ts` recorded as this run's claim, never one the run yielded on |
 | `autopilot:blocked` | **durable** — until the blocker is fixed | the skill body, on a hard non-recoverable stop | **a human**, deliberately |
 
 Both are in `preflight-issues.ts`'s `BLOCK` set, so a labelled issue is skipped by

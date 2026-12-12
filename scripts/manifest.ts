@@ -110,13 +110,14 @@ export function presetPriority(priorities: Readonly<Record<string, number>>, id:
 /**
  * The interpreter core Spec Kit's `common.sh` (`_python3_command`) composes preset
  * templates with, or null when that interpreter cannot `import yaml`. Core takes the
- * SPECKIT_PYTHON_EXECUTABLE / SPECKIT_PYTHON override only if it has PyYAML, else the
+ * SPECKIT_PYTHON_EXECUTABLE / SPECKIT_PYTHON override only if it is Python 3 with PyYAML, else the
  * first Python 3 of python3/python, with or without it (issue #129).
  * `runs(py, code)` reports whether `py -c code` exits 0.
  */
 export function planPython(env: Record<string, string | undefined>, runs: (py: string, code: string) => boolean): string | null {
+  const v3 = (p: string) => runs(p, "import sys; raise SystemExit(sys.version_info.major != 3)");
   const override = env.SPECKIT_PYTHON_EXECUTABLE || env.SPECKIT_PYTHON;
-  if (override && runs(override, "import yaml")) return override;
-  const py = ["python3", "python"].find((p) => runs(p, "import sys; raise SystemExit(sys.version_info.major != 3)"));
+  if (override && v3(override) && runs(override, "import yaml")) return override;
+  const py = ["python3", "python"].find(v3);
   return py && runs(py, "import yaml") ? py : null;
 }

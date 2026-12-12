@@ -59,6 +59,7 @@ eq(planPython({}, fake({ python: py3yaml })), "python", "no python3: python");
 eq(planPython({ SPECKIT_PYTHON_EXECUTABLE: "/v/py" }, fake({ "/v/py": py3yaml, python3: py3 })), "/v/py", "override with yaml wins");
 eq(planPython({ SPECKIT_PYTHON: "/v/py" }, fake({ "/v/py": py3, python3: py3yaml })), "python3", "override without yaml falls back");
 eq(planPython({}, fake({})), null, "no python at all");
+eq(planPython({ SPECKIT_PYTHON: "/v/py2" }, fake({ "/v/py2": ["import yaml"], python3: py3 })), null, "python 2 override skipped, as core does");
 
 if (failures) {
   console.error(`${failures} failure(s)`);

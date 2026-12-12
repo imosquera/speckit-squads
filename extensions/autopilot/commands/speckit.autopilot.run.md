@@ -106,10 +106,15 @@ step after writing code is worse than one that never starts.
    not: if the local base has commits origin lacks *and* origin has commits it lacks,
    stop now, before anything is picked or claimed, and name both counts:
    ```bash
-   BASE="$(git symbolic-ref --short HEAD)"
-   git fetch --quiet origin "$BASE" && git rev-list --left-right --count "$BASE...origin/$BASE"
+   BASE="$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)"
+   [ "$(git symbolic-ref --quiet --short HEAD)" = "$BASE" ] || echo "BASE: HEAD is not on $BASE"
+   git fetch --quiet origin "$BASE" && git rev-list --left-right --count "$BASE...origin/$BASE" || echo "BASE: fetch failed"
    # => "<local-only> <origin-only>"; both non-zero = diverged
    ```
+   `HEAD is not on <base>` is a stop too: the worktree would fork from that branch,
+   and Steps 8–9 rebase onto `origin/<base>`, which would replay its commits into
+   the PR. `fetch failed` is not a stop. The script falls back to the local base
+   and warns; record that in the Step 2 comment.
    Local-only commits with nothing new on origin are unpushed work. The branch keeps
    them and the script prints a warning. Say so in the Step 2 comment.
 4. **Resolve the repo** with `gh repo view --json nameWithOwner` — every `gh` call
@@ -768,8 +773,14 @@ BASE="$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)"
 git fetch --quiet origin "$BASE"
 git merge-base --is-ancestor "origin/$BASE" HEAD && echo "BASE: current" || echo "BASE: moved"
 ```
-On `BASE: moved`, run `git rebase --autostash "origin/$BASE"`, resolve any conflicts,
-then **re-run the gates** before going on. Put the sync in the stage's issue
+On `BASE: moved`, **commit first, then rebase**. Commit outstanding work by path, never
+`git add -A`. If only `commit_exclude` paths are still dirty (a graph rebuild), drop them
+with `bun "$PROJECT_DIR/.specify/extensions/git/scripts/ts/scrub-commit-exclude.ts" --repo .`.
+`git status --porcelain --untracked-files=all` must then print nothing. Only then run
+`git rebase "origin/$BASE"`, resolve any conflicts, and **re-run the gates** before
+going on. Never use `--autostash`: a conflict while it re-applies the stash leaves
+conflict markers in the tree, and the rebase still reports success, so
+`git rebase --abort` has nothing to undo. Put the sync in the stage's issue
 comment: how many base commits were taken, and which files conflicted. If a conflict
 cannot be resolved with confidence, `git rebase --abort`. Carry on from the unsynced
 branch, and say in the PR and in the issue comment that it needs a rebase. A draft
@@ -792,8 +803,9 @@ in the final issue comment. Never edit the PR body for this.
 
 ## Step 9 — Open the draft PR
 
-**Sync with the base again** with Step 8's block: fetch, and on `BASE: moved`
-rebase, resolve, and re-run the gates. The review is not repeated. Name any file
+**Sync with the base again** with Step 8's block. The review fixes are still uncommitted,
+so commit them first. Then fetch, and on `BASE: moved` rebase, resolve, and re-run the
+gates. The review is not repeated. Name any file
 the rebase conflicted on in the final issue comment, since no reviewer read its
 resolution.
 

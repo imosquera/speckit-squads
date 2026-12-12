@@ -51,7 +51,9 @@ let cfg: string;
 try {
   cfg = readFileSync(`${root}/.specify/extensions/git/git-config.yml`, "utf8");
 } catch {
-  process.exit(0); // no config: auto-commit disabled
+  // Say so: the hook is mandatory, and a silent exit 0 reads as "committed" (issue #122).
+  console.error(`[specify] auto-commit disabled for ${event} (no git-config.yml); nothing committed`);
+  process.exit(0);
 }
 
 const esc = event.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -93,7 +95,10 @@ for (const line of cfgLines) {
 }
 // The default applies only when the event has no section of its own.
 if (!enabled && defaultEnabled && !new RegExp(`^\\s*${esc}:`, "m").test(cfg)) enabled = true;
-if (!enabled) process.exit(0);
+if (!enabled) {
+  console.error(`[specify] auto-commit disabled for ${event}; nothing committed`);
+  process.exit(0);
+}
 
 if (git("diff", "--quiet", "HEAD").ok && git("diff", "--cached", "--quiet").ok && !git("ls-files", "--others", "--exclude-standard").out) {
   console.error(`[specify] No changes to commit after ${event}`);

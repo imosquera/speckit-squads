@@ -61,6 +61,13 @@ independently.
   verb to reach for. Nothing runs these for you: the core command body *suggests*
   optional hooks and only *directs* mandatory ones, so an optional hook you don't
   invoke simply never happened (issue #45).
+  **When the auto-commit hook prints `auto-commit disabled for <event>`** (with or
+  without `(no git-config.yml)`), the project keeps auto-commit off and the phase's
+  artifacts are still uncommitted. Commit them yourself, once: `git add` the phase's
+  own files **by path** and `git commit`. Never `git add -A` or `git add .`, which
+  sweeps in the `commit_exclude` paths (`graphify-out/`) and untracked Xcode output
+  that the hook would have held out. Don't re-run the hook and don't diagnose
+  `git-config.yml`: the message already gives the reason (issue #122).
 - **Edit with Edit/Write and read with Read, never a `python3 -` heredoc or
   `sed -n`. Use absolute paths, not a `cd <worktree> &&` prefix.** This holds in
   every step that touches a file — the fast path's direct implementation, Step 7,

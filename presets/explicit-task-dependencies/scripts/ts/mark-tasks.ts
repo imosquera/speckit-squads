@@ -47,6 +47,10 @@ for (const raw of tokens) {
   if (range) {
     const [, lo = "", hi = ""] = range;
     if (![need(lo), need(hi)].every(Boolean)) continue; // report both ends
+    if (num.get(lo)! > num.get(hi)!) {
+      console.error(`mark-tasks: reversed range: ${raw}`);
+      process.exit(2);
+    }
     for (const [id, n] of num) if (n >= num.get(lo)! && n <= num.get(hi)!) wanted.add(id);
   } else if (/^T\d+$/.test(t)) {
     if (need(t)) wanted.add(t);

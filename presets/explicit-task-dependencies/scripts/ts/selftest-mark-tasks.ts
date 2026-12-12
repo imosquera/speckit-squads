@@ -60,6 +60,8 @@ try {
   r = run("T001..T009");
   check("range with missing end exits 1", r.rc === 1 && r.file === BASE, `${r.rc} ${r.out}`);
 
+  r = run("T005..T001");
+  check("reversed range is a usage error", r.rc === 2 && r.file === BASE, `${r.rc} ${r.out}`);
   r = run("- [ ] T001");
   check("non-id token is a usage error", r.rc === 2 && r.file === BASE, `${r.rc} ${r.out}`);
   r = run();

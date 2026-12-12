@@ -671,7 +671,10 @@ step 4's bail-out below still applies to a Jev-chosen fast path.
    change (<what changes, which files>); skipping spec/plan/tasks. Jev: `<record>`."
    That comment is the record a reviewer checks the call against. A full-pipeline
    call puts the same `Jev: <record>` line in Step 3's first progress comment.
-3. **Implement directly** in the worktree, then rejoin at **Step 8 — Review**.
+3. **Implement directly** in the worktree, then rejoin at **Step 8 — Review**. If the
+   change builds on another open issue's work, run
+   [the dependency check](#builds-on-another-open-issue-its-work-must-be-on-the-remote)
+   first.
    Review, commit, and the draft PR are **not** optional on this path: they are the
    only gates left.
 4. **Bail out to the full pipeline the moment the change stops being small.** If the
@@ -765,7 +768,9 @@ gh issue view "$N" --json labels --jq '[.labels[].name] | any(. == "tooling" or 
 
 `true` → **skip Steps 5–7**: do not run `/speckit-plan`, `/speckit-tasks` or
 `/speckit-implement` (implement's prerequisite check hard-requires `plan.md` and
-`tasks.md`). Implement directly against `spec.md` in the worktree, then apply Step 7's
+`tasks.md`). If `spec.md` builds on another open issue's work, run
+[the dependency check](#builds-on-another-open-issue-its-work-must-be-on-the-remote)
+first. Implement directly against `spec.md` in the worktree, then apply Step 7's
 bullets (gates green, progress comment, `after_implement` hooks) and rejoin at Step 8.
 Say "`tooling`/`p3`: skipping plan and tasks" in the progress comment.
 
@@ -790,6 +795,45 @@ scanner rather than skipping it.
 
 Run the `after_plan` hooks (the optional auto-commit — answer **yes**) per the
 lifecycle-hook policy.
+
+### Builds on another open issue? Its work must be on the remote
+
+Before Step 6, read `spec.md` and `plan.md` for work this issue builds on, extends,
+reuses or waits for from another **open** issue `#D` that is not on the base yet.
+The fast path (your planned change) and the `tooling`/`p3` path (`spec.md`) make the
+same check before implementing. A closed `#D` needs none: its work is on the base or
+was dropped, so plan against the base. A `Blocked by: #D` line never gets this far,
+since preflight skips the issue while `#D` is open. For each such `#D`:
+
+```bash
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+DEP_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/dep-on-remote.ts"
+bun "$DEP_SCRIPT" "$D"; echo "exit=$?"
+# => "ON_REMOTE: #D branch origin/<branch>" | "ON_REMOTE: #D PR #P (open, <branch>)"  (exit 0)
+#    "NOT_ON_REMOTE: #D …"  (exit 1)  |  "UNKNOWN: #D …"  (exit 2)
+```
+
+- **`ON_REMOTE`** → go on. Take `#D`'s work from the remote only (`git fetch origin
+  <branch>`, or the base once its PR merged), and name the branch or PR the plan
+  builds on in this phase's issue comment.
+- **`NOT_ON_REMOTE`** → `#D`'s work exists, if at all, only in another session's
+  worktree. That is a *Durable* stop: park, release the claim, and end the run.
+  ```bash
+  PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+  PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
+  bun "$PARK_SCRIPT" "$N" \
+    "blocked on #$D's branch: not on the remote (no pushed branch, no open or merged PR) — clear autopilot:blocked once #$D is pushed" \
+    --title "🔗 **Dependency not pushed**"
+  gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
+  ```
+- **`UNKNOWN`** → a lookup failed, which is **not** `ON_REMOTE`. Treat it as a
+  *Transient* stop: release the claim, don't park, quote the line, and end the run.
+
+**Never copy files out of another worktree or checkout**, committed or not, and never
+poll, sleep or wait for `#D` to be pushed. Another session owns that work. One run
+waited about an hour and then copied a sibling's work-in-progress into its own
+branch, and the sibling needed a rebase to drop the duplicates after both merged
+(issue #143).
 
 ## Step 6 — Tasks
 
@@ -1012,6 +1056,11 @@ the user only when continuing would be reckless or is impossible:
   gate can pass on the next tick. But if the issue thread already carries a comment
   from an **earlier run** reporting the *same* gate failing the same way, that's not
   flakiness, it's a standing blocker: treat it as durable.
+- **Dependency not on the remote**: the spec or plan builds on another open issue's
+  work, and `dep-on-remote.ts` finds no pushed branch and no open or merged PR for
+  it. See
+  [the dependency check](#builds-on-another-open-issue-its-work-must-be-on-the-remote).
+  *Durable.* Its `UNKNOWN` answer is *Transient*.
 
 ### Clean up on every stop — transient claim off, durable block on
 

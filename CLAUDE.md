@@ -414,6 +414,19 @@ on first run in a project that still tracks it, so the migration is automatic.
   A blank line, a bullet, or a new `key:` ends the marker; folding one line too
   many only over-blocks, which is the safe direction.
   `preflight-issues.ts --selftest` is the check.
+  **Work another open issue owns is taken from the remote or not at all** (issue
+  #143). A run whose plan said to build on a sibling's branch, unpushed in another
+  session, polled for an hour and then copied the sibling's WIP files into its own
+  branch. At plan time (and before implementing on the fast and `tooling`/`p3`
+  paths) the coordinator runs `dep-on-remote.ts <D>` for each open issue the
+  spec/plan builds on: `ON_REMOTE` (a pushed branch whose `/`-segment starts
+  `D-`/`DDD-`, or an open/merged PR matching `#D\b` locally) goes on; `NOT_ON_REMOTE`
+  parks via `park-issue.ts` ("blocked on #D's branch: not on the remote"), releases
+  the claim and exits; `UNKNOWN` (gh or ls-remote failed, or a full search page) is
+  never read as on the remote and is a transient stop. Never copy files out of
+  another worktree, never poll for a sibling. It re-states preflight's matching
+  rules rather than importing them because `preflight-issues.ts` runs `main()` on
+  import. `selftest-dep-on-remote.ts` is the check.
   **Ceremony is proportional to the change.** Step 2.5 is the fast path: a change
   that touches one behaviour in ~1–3 files with nothing structural and no real
   ambiguity skips Steps 3–6 entirely — no `spec.md`, `plan.md`, or `tasks.md` — and

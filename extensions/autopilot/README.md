@@ -304,6 +304,30 @@ is already parked, so a re-park adds no duplicate comment.
 Parking is not closing: a linked PR is strong evidence, not proof that it resolves
 the issue, and that call is a human's.
 
+## Building on another issue's work (`dep-on-remote.ts`)
+
+A `Blocked by: #N` line keeps an issue out of the pick until `#N` closes. A plan can
+still say to build on an open sibling's work, and that work may exist only in
+another session's worktree. One run in that spot polled for about an hour, then
+copied the sibling's work-in-progress files into its own branch. After both merged,
+the sibling needed a rebase to drop the duplicates (issue #143).
+
+So at plan time (before implementing, on the fast and `tooling`/`p3` paths) the
+skill asks `dep-on-remote.ts <N>` whether `#N`'s work is on the remote:
+
+```
+ON_REMOTE: #125 PR #153 (merged, 125-start-from-remote-base)     exit 0, go on
+NOT_ON_REMOTE: #143 no pushed branch for #143 on origin and …    exit 1, park
+UNKNOWN: #143 no pushed branch, and gh pr list failed            exit 2, transient stop
+```
+
+A pushed branch whose name has a `/`-segment starting `N-` or `NNN-` counts, as
+does an open or merged PR whose title or body matches `#N\b` locally (a closed,
+unmerged PR does not). `NOT_ON_REMOTE` parks the issue through `park-issue.ts`
+("blocked on #N's branch: not on the remote") and releases the claim. `UNKNOWN` is
+never read as on the remote. The skill never copies files out of another worktree
+and never waits for a sibling to push.
+
 ## Binding a worktree to an existing issue
 
 Autopilot creates its worktree with `GIT_BRANCH_NAME` set, which makes

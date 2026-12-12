@@ -382,23 +382,30 @@ surface one while still picking a different issue). Parking is idempotent: an is
 that already carries `autopilot:blocked` is left alone rather than re-commented.
 
 **`PRIOR:` lines after a `PICK:` are earlier attempts — read them before you design
-anything.** A closed, unmerged PR linked from the issue thread never blocks the pick,
-but `--cross-repo` lists each one after the verdict with the PR's last comment:
+anything.** A closed, unmerged PR linked to the issue — by URL in its thread, or by
+`Closes #N` in the PR body — never blocks the pick, but `--cross-repo` lists each one
+after the verdict with its closing note: the comment it was closed with (bot
+comments and `<!-- … -->` markup skipped), at most 400 characters:
 
 ```
 PICK: #42 "Speed up search" (explicit)
 PRIOR: 42 https://github.com/o/r/pull/9 closed-unmerged head=042-cache-results: Measured: p95 unchanged, closing.
 ```
 
-That comment is usually why it was closed, and the issue body may still prescribe
-the very approach it tried: in issue #140 a run re-implemented a fix that had been
-measured and closed as not helping, and re-pushed its old branch name. Open the PR
-(`gh pr view <url> --comments`) if the one line is not enough. Carry every `PRIOR:`
-line into Step 2's first comment, Step 3's specify input, and the plan (Step 5) or
-the fast-path comment (Step 2.5), and say there **why this attempt differs**. If it
-does not differ, the issue needs a human, not another run: that is a *Durable* stop
-(see [Stop conditions](#stop-conditions)) whose park reason names the prior PR. No
-`PRIOR:` lines → nothing to do.
+The issue body may still prescribe the very approach a prior PR tried: in issue #140
+a run re-implemented a fix that had been measured and closed as not helping, and
+re-pushed its old branch name. **When a note ends in `…` or reads `no closing
+comment`, read the PR itself** (`gh pr view <url> --comments`) before deciding
+anything. `PRIOR: <n> unknown — …` means the closing-PR lookup failed or was capped:
+the list may be incomplete, so check `gh pr list --state closed --search "<n>"` by
+hand. Carry every `PRIOR:` line into Step 2's first comment, Step 3's specify input,
+and the plan (Step 5) or the fast-path comment (Step 2.5), and say there **why this
+attempt differs**. A PR closed for process reasons — no stated reason, stale,
+conflicts, superseded — is no verdict on its approach: proceed, and record "prior
+PR closed without a stated reason". Only when the PR's own note or thread shows the
+approach was **tried and rejected, or measured failing**, and this attempt would
+repeat it, does the issue need a human rather than another run — a *Durable* stop
+(see [Stop conditions](#stop-conditions)). No `PRIOR:` lines → nothing to do.
 
 `gh issue list` already excludes PRs, so you won't accidentally grab one.
 
@@ -571,10 +578,17 @@ mismatched numbering.
    unrecoverable direction.
 1. Derive a slug from the issue title (kebab-case, trimmed) and the branch name
    `NNN-slug`, zero-padded to the repo's convention (e.g. `082-signup-thankyou`).
-   **If that name equals a `PRIOR:` line's `head=`**, append `-2` (or the next `-N`
-   no `PRIOR:` head uses): reusing a closed PR's branch re-pushes onto the dead
-   attempt (issue #140). `GIT_BRANCH_NAME` is used verbatim, so this is the only
-   place the suffix can go.
+   **The name must be unused.** Reusing a closed PR's branch re-pushes onto the dead
+   attempt (issue #140), and `create-pr.ts`'s `gh pr view <branch>` then resolves
+   the old CLOSED PR, prints `[OK] PR already exists`, and opens nothing. A name is
+   taken when it equals any `PRIOR:` line's `head=`, or either of these finds it:
+   ```bash
+   [ "$(gh pr list --head "$NAME" --state all --json number --jq length)" != 0 ]  # any PR, any state
+   git ls-remote --exit-code --heads origin "$NAME" >/dev/null                  # remote branch exists
+   ```
+   If taken, append `-2`, then `-3`, … and use the first suffix none of the three
+   checks takes. `GIT_BRANCH_NAME` is used verbatim, so this is the only place the
+   suffix can go.
 2. Create the branch + worktree **without** creating an issue, and bind it to `#N`
    in the same call. `GIT_BRANCH_NAME` makes `/speckit-git-feature` skip issue
    creation (per its own contract); `--source-issue` tells it which existing issue
@@ -1120,6 +1134,11 @@ the user only when continuing would be reckless or is impossible:
   Attended, ask. Unattended, park it with the options; see
   [Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask).
   *Durable.*
+- **Repeating a rejected prior attempt** — a `PRIOR:` PR's closing note or thread
+  shows its approach was tried and rejected, or measured failing, and the issue still
+  prescribes that approach, so this run would only repeat it (issue #140). Park
+  naming the prior PR and what it found. Not for a PR closed without a stated reason,
+  as stale, for conflicts, or as superseded — record that and proceed. *Durable.*
 - **Repeated gate failure with no progress** — you've tried a fix two or three times
   and the same gate still fails for a reason you don't understand. Surface the exact
   error rather than thrash or paper over it. *Transient* — a flaky or environmental

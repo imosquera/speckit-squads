@@ -84,8 +84,8 @@ the extensions are TypeScript/bun too. A script in an `-ios` twin that shares a 
 with its base's script needs `export {}` so tsc treats it as a module, not as a
 global-scope clash with the other copy.
 
-**Testing.** `bun run test` runs every `test-*.ts`, every `selftest-*.ts` and
-`sim-destination.ts --selftest`.
+**Testing.** `bun run test` runs every `test-*.ts`, every `selftest-*.ts`,
+`sim-destination.ts --selftest` and `preflight-issues.ts --selftest`.
 
 ## Install / uninstall
 
@@ -341,10 +341,18 @@ on first run in a project that still tracks it, so the migration is automatic.
   delivered elsewhere. It never *sources* work from another repo; a finding can only
   cause a skip. Merged beats open, closed-unmerged never counts *as delivery* — but
   it is no longer ignored: the picked issue's closed, unmerged PRs follow the verdict
-  as `PRIOR: <n> <url> closed-unmerged head=<branch>: <last PR comment>`, so a run
+  as `PRIOR: <n> <url> closed-unmerged head=<branch>: <closing note>`, so a run
   doesn't re-implement a fix already measured and closed as not helping, or re-push
-  its branch name (issue #140); the skill carries them into the pick comment, the
-  specify input and a plan "Prior attempts" note. The script stays
+  its branch name (issue #140). "Linked" is both a URL in the thread and `Closes #N`
+  (GitHub's `closedByPullRequestsReferences`, one GraphQL call for the pick only —
+  this repo links every PR that way and leaves no URL); a failed lookup prints
+  `PRIOR: <n> unknown — …`, never silence. The closing note is the comment the PR
+  was closed with, not its last one: `<!-- … -->` markup and NONE-association
+  (bot) authors are skipped and only a comment from just before `closedAt` counts,
+  because every PR here ends in a review bot's summary. The skill carries the lines
+  into the pick comment, the specify input and a plan "Prior attempts" note, never
+  reuses a taken branch name, and parks only when a prior PR was rejected on its
+  merits and this run would repeat it. The script stays
   read-only: it emits `DELIVERED: <n> <url> (<state>)` after the verdict and the
   caller parks via `park-issue.ts` — the single writer of `autopilot:blocked` and the
   `AUTOPILOT-BLOCKED:` sentinel, shared by the skill and the wrapper. Both must park:

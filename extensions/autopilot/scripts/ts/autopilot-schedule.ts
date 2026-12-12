@@ -3,8 +3,8 @@
 // Opt-in, macOS only. Usage text is in HELP below.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, type } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, type, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 const HELP = `Manage a launchd agent that runs /speckit-autopilot-run on a fixed interval,
@@ -64,33 +64,70 @@ export const logFor = (root: string) => `${homedir()}/Library/Logs/speckit-autop
 // Scheduled runs use the CLI's OAuth login, which lapses silently (issue #142).
 export const LOGIN_WARN_DAYS = 14;
 export const LOGIN_COMMENT_DAYS = 3;
+export type LoginWarning = { days: number; warning: string; expiresAt: string };
+
+// launchd starts with a minimal PATH, so the plist spells out where claude/gh/git live.
+export const jobPath = (home: string) => `${home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`;
+
+// Where a `claude setup-token` token lives for unattended runs: the plist is
+// rewritten by every `install`, so the token is never in it (nor in a log line).
+export const tokenFileFor = (env: Record<string, string | undefined>) =>
+  join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "speckit-squads", "claude-oauth-token");
+
+// CLAUDE_CODE_OAUTH_TOKEN from env, else the token file. `warning` never carries the value.
+export function oauthToken(env: Record<string, string | undefined>): { token: string; warning: string } {
+  if (env.CLAUDE_CODE_OAUTH_TOKEN) return { token: env.CLAUDE_CODE_OAUTH_TOKEN, warning: "" };
+  const file = tokenFileFor(env);
+  try {
+    const token = readFileSync(file, "utf8").trim();
+    const open = (statSync(file).mode & 0o077) !== 0;
+    return { token, warning: open ? `${file} is readable by group/others; run \`chmod 600 ${file}\`` : "" };
+  } catch { return { token: "", warning: "" }; }
+}
 
 // Pure: `claude auth status --json` output + now -> a warning, or null when there
 // is nothing to warn about (unparseable, no loginExpiresAt as with a setup-token,
 // or more than LOGIN_WARN_DAYS away). selftest-login-expiry.ts is the check.
-export function loginExpiryWarning(statusJson: string, now: Date): { days: number; warning: string } | null {
-  let at: unknown;
-  try { at = (JSON.parse(statusJson) as { loginExpiresAt?: unknown })?.loginExpiresAt; } catch { return null; }
+export function loginExpiryWarning(statusJson: string, now: Date, tokenFile: string): LoginWarning | null {
+  let st: { loggedIn?: unknown; loginExpiresAt?: unknown } | null;
+  try { st = JSON.parse(statusJson); } catch { return null; }
+  if (!st || typeof st !== "object") return null;
+  const advice = `For unattended jobs, run \`claude setup-token\` and save the token to ${tokenFile} with \`chmod 600\`.`;
+  if (st.loggedIn === false) {
+    return { days: 0, expiresAt: "logged-out", warning: `the Claude CLI is not logged in; scheduled autopilot runs will fail. ${advice}` };
+  }
+  const at = st.loginExpiresAt;
   if (typeof at !== "string") return null;
   const ms = Date.parse(at);
   if (Number.isNaN(ms)) return null;
   const days = (ms - now.getTime()) / 86_400_000;
   if (days >= LOGIN_WARN_DAYS) return null;
-  const when = days <= 0 ? `expired on ${at.slice(0, 10)}` : `expires in ${Math.ceil(days)} day(s) (${at.slice(0, 10)})`;
-  return {
-    days,
-    warning: `the Claude CLI login ${when}; scheduled autopilot runs fail once it lapses. `
-      + "For unattended jobs, run `claude setup-token` for a long-lived token.",
-  };
+  const date = at.slice(0, 10);
+  const when = days <= 0 ? `expired on ${date}` : `expires in ${Math.ceil(days)} day(s) (${date})`;
+  return { days, expiresAt: date, warning: `the Claude CLI login ${when}; scheduled autopilot runs fail once it lapses. ${advice}` };
 }
 
-// Never throws: a missing, failing or slow `claude` just means no warning.
-export function claudeLoginWarning(now = new Date()): { days: number; warning: string } | null {
+// Never throws: a missing or slow `claude` just means no warning. Run with the
+// job's env, not the caller's, so a token exported only in a shell doesn't hide
+// an expiring login. A logged-out CLI exits 1 but still prints the JSON.
+export function claudeLoginWarning(env: Record<string, string | undefined>, now = new Date()): LoginWarning | null {
   try {
-    if (!Bun.which("claude")) return null;
-    const r = Bun.spawnSync(["claude", "auth", "status", "--json"], { stdout: "pipe", stderr: "ignore", timeout: 15_000 });
-    return r.exitCode === 0 ? loginExpiryWarning(r.stdout.toString(), now) : null;
+    const claude = Bun.which("claude", { PATH: env.PATH ?? "" });
+    if (!claude) return null;
+    const r = Bun.spawnSync([claude, "auth", "status", "--json"], { env, stdout: "pipe", stderr: "ignore", timeout: 15_000 });
+    return loginExpiryWarning(r.stdout.toString(), now, tokenFileFor(env));
   } catch { return null; }
+}
+
+// install/status: check with the env the launchd job runs with (the plist sets
+// PATH and HOME; launchd itself supplies USER, which the CLI needs to find its
+// keychain login) plus the token autopilot-run.ts would load from the file.
+function printJobLoginWarnings(): void {
+  const home = homedir(), user = userInfo().username;
+  const env: Record<string, string> = { PATH: jobPath(home), HOME: home, USER: user, LOGNAME: user };
+  const { token, warning } = oauthToken(env);
+  if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
+  for (const w of [warning, claudeLoginWarning(env)?.warning]) if (w) console.log(`  WARNING  ${w}`);
 }
 
 function parseCommon(args: string[]): { project: string; hours: string } {
@@ -121,7 +158,7 @@ function install(args: string[]): void {
   // spells out where claude/gh/git live. PATH lookup first: execPath is a
   // version-specific Cellar path that `brew upgrade bun` deletes.
   const bun = Bun.which("bun") ?? process.execPath;
-  const pathEnv = `${home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`;
+  const pathEnv = jobPath(home);
 
   mkdirSync(dirname(plist), { recursive: true });
   mkdirSync(dirname(log), { recursive: true });
@@ -161,8 +198,7 @@ function install(args: string[]): void {
   console.log(`  plist    ${plist}`);
   console.log(`  log      ${log}`);
   console.log(`  note     RunAtLoad is off — first pass fires in ~${hours}h; use 'run-now' to trigger one immediately.`);
-  const login = claudeLoginWarning();
-  if (login) console.log(`  WARNING  ${login.warning}`);
+  printJobLoginWarnings();
 }
 
 function uninstall(args: string[]): void {
@@ -187,8 +223,7 @@ function status(args: string[]): void {
     console.log(`NOT SCHEDULED  ${label}`);
     console.log(`  schedule it with: install --interval-hours N --project ${root}`);
   }
-  const login = claudeLoginWarning();
-  if (login) console.log(`  WARNING  ${login.warning}`);
+  printJobLoginWarnings();
   if (existsSync(plist)) {
     // First number on the StartInterval line or the one after it.
     const lines = readFileSync(plist, "utf8").split("\n");

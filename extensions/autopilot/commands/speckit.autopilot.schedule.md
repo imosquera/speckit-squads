@@ -74,9 +74,17 @@ bare yields a path starting at `/` and an `exit 127` (issue #59).
 - Output goes to `~/Library/Logs/speckit-autopilot/<repo>.log` (`status` tails it).
 - Passes run on the Claude CLI's OAuth login, which **expires**; once it lapses
   every tick fails. `install`, `status` and each pass's log header print a
-  `WARNING` when `claude auth status` shows the login ending within 14 days (under
-  3 days, the pass also comments once on the issue it picked). Relay that warning
-  and recommend `claude setup-token` (a long-lived token) for unattended jobs.
+  `WARNING` when `claude auth status` (run with the job's own PATH/HOME, not your
+  shell's) shows the login ending within 14 days or not logged in at all; under
+  3 days the pass also comments once per expiry date on the issue it picked.
+  Relay that warning.
+- **Long-lived token for unattended jobs.** Run `claude setup-token`, then save
+  the token it prints to `~/.config/speckit-squads/claude-oauth-token`
+  (`$XDG_CONFIG_HOME/speckit-squads/claude-oauth-token` if that is set) and
+  `chmod 600` it. When `CLAUDE_CODE_OAUTH_TOKEN` is unset, `autopilot-run.ts`
+  reads that file and hands the token to `claude` through its environment. The
+  token is never written into the plist (`install` rewrites it), a log line or the
+  repo; a group/world-readable file gets a `WARNING` (without the value).
 
 ## Stop conditions
 

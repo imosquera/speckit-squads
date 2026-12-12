@@ -149,7 +149,7 @@ Every task MUST strictly follow this format:
 1. **Checkbox**: ALWAYS start with `- [ ]` (markdown checkbox)
 2. **Task ID**: Sequential identifier (T001, T002, T003...) in declaration order. Actual execution order is derived from dependencies and the Execution Wave DAG.
 3. **[P] marker**: Marks a task that can run in parallel with other ready tasks once any listed dependencies are satisfied. `/speckit-implement` dispatches only a wave's `[P]` tasks to subagents; every unmarked task runs inline, one after another. So:
-   - A task's **file set** is every file (or directory) it actually creates or edits, including incidental edits such as a dependency added to a package manifest. The description MUST name all of them.
+   - A task's **file set** is every file (or directory) it actually creates or edits, including incidental edits such as a dependency added to a package manifest. The description MUST name all of them. A directory overlaps every file beneath it.
    - `[P]` is REQUIRED when the task shares its Execution Wave with other tasks and its file set is disjoint from each of theirs.
    - `[P]` is forbidden when the task shares a file with another task in its wave; those tasks run inline in declaration order.
    - `[P]` is forbidden when the task's files cannot all be named. An unknown file set is not disjoint; make the description specific enough to name them, or leave the task unmarked.

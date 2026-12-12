@@ -430,8 +430,8 @@ on first run in a project that still tracks it, so the migration is automatic.
   carries the tip sha plus the exact `git worktree remove … && git branch -D …`,
   since a leftover branch keeps preflight skipping the issue after the label is
   cleared. **`UNKNOWN`** (a failed lookup or a full page of links) is never
-  `MERGED`. It is a transient stop, and durable when an earlier run's comment
-  reported the same line. A PR that only *mentions* `#D` is not `#D`'s work, which
+  `MERGED`, and parks too: a transient stop would leave the worktree behind and
+  unattended preflight would skip the issue silently forever. A PR that only *mentions* `#D` is not `#D`'s work, which
   is why linkage replaced text search. A branch left over from a closed, unmerged
   linked PR does not count, and fork PRs' head names are ignored. Never build on,
   rebase onto or cherry-pick an unmerged sibling, never copy files out of another

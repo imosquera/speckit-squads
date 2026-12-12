@@ -859,11 +859,11 @@ bun "$PARK_SCRIPT" "$N" "$REASON" --title "🔗 **Waiting on #$D**"
 gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
 ```
 
-- **`UNKNOWN`** → a lookup failed, which is **never** `MERGED`. Treat it as a
-  *Transient* stop: post the line in an issue comment, release the claim, don't
-  park, and end the run. One exception: when an **earlier run's** comment on this
-  issue already reports the same `UNKNOWN` line, it is a standing blocker, as with a
-  repeated gate failure. Park it as above, with that line as the reason.
+- **`UNKNOWN`** → a lookup failed (or `#D` is not an issue), which is **never**
+  `MERGED`. Park it as above, with that line as the reason. Not a transient stop:
+  by now this run's worktree exists, and a leftover worktree makes unattended
+  preflight skip the issue silently on every later tick. A park is visible; a
+  human clears it once `#D` resolves.
 
 **Never build on, merge, rebase onto or cherry-pick another issue's unmerged
 branch. Never copy files out of another worktree or checkout**, committed or not.
@@ -1097,8 +1097,7 @@ the user only when continuing would be reckless or is impossible:
   and `dep-on-remote.ts` says `PENDING` (a linked PR is open, or a branch is pushed
   with no PR) or `NOT_ON_REMOTE`. Only `MERGED` goes on. See
   [the dependency check](#builds-on-another-open-issue-its-work-must-be-merged-first).
-  *Durable.* Its `UNKNOWN` answer is *Transient*, unless an earlier run already
-  reported the same line, which makes it *Durable*.
+  *Durable*, and so is its `UNKNOWN` answer.
 
 ### Clean up on every stop — transient claim off, durable block on
 

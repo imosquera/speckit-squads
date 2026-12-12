@@ -325,7 +325,7 @@ MERGED: #125 PR #153 merged into main               exit 0  go on, after syncing
 PENDING: #147 waiting on #147's PR #161 to merge    exit 1  park
 PENDING: #D #D's branch <b> pushed, no PR           exit 1  park
 NOT_ON_REMOTE: #D blocked on #D: not on the remote  exit 1  park
-UNKNOWN: #D <why>                                   exit 2  transient stop; durable on a repeat
+UNKNOWN: #D <why>                                   exit 2  park (a leftover worktree would block silently)
 ```
 
 A PR is `#D`'s only when GitHub links it to the issue (`closedByPullRequestsReferences`:

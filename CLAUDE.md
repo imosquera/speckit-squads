@@ -370,6 +370,13 @@ on first run in a project that still tracks it, so the migration is automatic.
   open review or delta finding, no unfinished rebase). A refused `gh pr merge` goes
   back to draft, never `--admin`. `selftest-merge-gate.ts` is the check.
   Plus `/speckit-autopilot-schedule` to put `.run` on a recurring launchd timer (default every 2h, configurable; opt-in, macOS-only)
+  Scheduled passes use the Claude CLI's OAuth login, which lapses silently (issue
+  #142): `install`, `status` and each `autopilot-run.ts` log header read `claude auth
+  status --json` (`loginExpiresAt`) and warn when it is under 14 days away,
+  recommending `claude setup-token`; under 3 days the run also comments once on the
+  picked issue. No expiry (a setup-token) or a missing/failing `claude` prints
+  nothing. `loginExpiryWarning()` in `autopilot-schedule.ts` is the one pure check;
+  `selftest-login-expiry.ts` drives it.
 - `git` — feature branches + worktree + linked GitHub issue (numbered to match the spec), issue sync via `speckit.git.issue` on the `after_specify` hook, clean, PR, auto-commit hooks across all phases.
   `/speckit-git-issue` also owns **triage labels**, the input side of autopilot's
   ranked picker: `label-issue.ts` is the single writer of `p0`..`p3`,

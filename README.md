@@ -9,7 +9,8 @@ extensions/   # Spec Kit extensions (commands + hooks)
   archive/         Archive completed feature folders, close linked GH issues
   autopilot/       Highest-priority eligible issue (p0..p3, bugs first, oldest last; issues with an unclosed
                    "Blocked by: #N" dependency are skipped) → draft PR,
-                   driving the whole pipeline unattended (+ launchd scheduler);
+                   driving the whole pipeline unattended (+ launchd scheduler, which warns before the
+                   Claude CLI login it runs on expires);
                    parks hard-blocked issues with a durable autopilot:blocked label so they aren't re-picked forever;
                    bound to one repo + checkout in both directions — a fix target in another repo is a durable stop,
                    checked before the claim rather than after it, and --cross-repo preflight skips issues already

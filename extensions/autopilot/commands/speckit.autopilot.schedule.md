@@ -14,7 +14,8 @@ scheduled until you run this command, and it only ever schedules *this* repo.
   - `--interval-hours N` — cadence in hours (**default 2**, configurable to any
     positive integer).
 - `uninstall` — stop the recurring runs and remove the agent.
-- `status` — is it scheduled? show the interval, plist, and the tail of the log.
+- `status` — is it scheduled? show the interval, plist, the tail of the log, and a
+  `WARNING` line if the Claude CLI login expires within 14 days.
 - `run-now` — trigger a single pass immediately (only if already scheduled).
 
 All of these are thin wrappers over the script — run it, don't reimplement launchd
@@ -71,6 +72,11 @@ bare yields a path starting at `/` and an `exit 127` (issue #59).
 - Runs are **single-flight**: if a pass outlasts the interval, the next tick is
   skipped rather than stacking two autopilots on the same repo.
 - Output goes to `~/Library/Logs/speckit-autopilot/<repo>.log` (`status` tails it).
+- Passes run on the Claude CLI's OAuth login, which **expires**; once it lapses
+  every tick fails. `install`, `status` and each pass's log header print a
+  `WARNING` when `claude auth status` shows the login ending within 14 days (under
+  3 days, the pass also comments once on the issue it picked). Relay that warning
+  and recommend `claude setup-token` (a long-lived token) for unattended jobs.
 
 ## Stop conditions
 

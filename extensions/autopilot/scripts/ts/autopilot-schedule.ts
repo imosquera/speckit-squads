@@ -61,6 +61,38 @@ const labelFor = (root: string) => `com.speckit.autopilot.${slugFor(root)}`;
 const plistFor = (root: string) => `${homedir()}/Library/LaunchAgents/${labelFor(root)}.plist`;
 export const logFor = (root: string) => `${homedir()}/Library/Logs/speckit-autopilot/${slugFor(root)}.log`;
 
+// Scheduled runs use the CLI's OAuth login, which lapses silently (issue #142).
+export const LOGIN_WARN_DAYS = 14;
+export const LOGIN_COMMENT_DAYS = 3;
+
+// Pure: `claude auth status --json` output + now -> a warning, or null when there
+// is nothing to warn about (unparseable, no loginExpiresAt as with a setup-token,
+// or more than LOGIN_WARN_DAYS away). selftest-login-expiry.ts is the check.
+export function loginExpiryWarning(statusJson: string, now: Date): { days: number; warning: string } | null {
+  let at: unknown;
+  try { at = (JSON.parse(statusJson) as { loginExpiresAt?: unknown })?.loginExpiresAt; } catch { return null; }
+  if (typeof at !== "string") return null;
+  const ms = Date.parse(at);
+  if (Number.isNaN(ms)) return null;
+  const days = (ms - now.getTime()) / 86_400_000;
+  if (days >= LOGIN_WARN_DAYS) return null;
+  const when = days <= 0 ? `expired on ${at.slice(0, 10)}` : `expires in ${Math.ceil(days)} day(s) (${at.slice(0, 10)})`;
+  return {
+    days,
+    warning: `the Claude CLI login ${when}; scheduled autopilot runs fail once it lapses. `
+      + "For unattended jobs, run `claude setup-token` for a long-lived token.",
+  };
+}
+
+// Never throws: a missing, failing or slow `claude` just means no warning.
+export function claudeLoginWarning(now = new Date()): { days: number; warning: string } | null {
+  try {
+    if (!Bun.which("claude")) return null;
+    const r = Bun.spawnSync(["claude", "auth", "status", "--json"], { stdout: "pipe", stderr: "ignore", timeout: 15_000 });
+    return r.exitCode === 0 ? loginExpiryWarning(r.stdout.toString(), now) : null;
+  } catch { return null; }
+}
+
 function parseCommon(args: string[]): { project: string; hours: string } {
   let project = process.cwd();
   let hours = DEFAULT_INTERVAL_HOURS;
@@ -129,6 +161,8 @@ function install(args: string[]): void {
   console.log(`  plist    ${plist}`);
   console.log(`  log      ${log}`);
   console.log(`  note     RunAtLoad is off — first pass fires in ~${hours}h; use 'run-now' to trigger one immediately.`);
+  const login = claudeLoginWarning();
+  if (login) console.log(`  WARNING  ${login.warning}`);
 }
 
 function uninstall(args: string[]): void {
@@ -153,6 +187,8 @@ function status(args: string[]): void {
     console.log(`NOT SCHEDULED  ${label}`);
     console.log(`  schedule it with: install --interval-hours N --project ${root}`);
   }
+  const login = claudeLoginWarning();
+  if (login) console.log(`  WARNING  ${login.warning}`);
   if (existsSync(plist)) {
     // First number on the StartInterval line or the one after it.
     const lines = readFileSync(plist, "utf8").split("\n");

@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { constants, homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { slugFor } from "./autopilot-schedule.ts";
+import { claudeLoginWarning, LOGIN_COMMENT_DAYS, slugFor } from "./autopilot-schedule.ts";
 
 const DECODER = join(import.meta.dir, "stream-decode.ts");
 const PREFLIGHT = join(import.meta.dir, "preflight-issues.ts");
@@ -129,6 +129,21 @@ if (fetched) {
 process.env.SPECKIT_AUTOPILOT_UNATTENDED = "1";
 
 log(`=== autopilot pass start :: ${PROJECT} ===`);
+// A lapsed OAuth login fails every tick silently (issue #142): say so in the
+// log header, and on the picked issue once it is close. The marker keeps a
+// re-picked issue from collecting one comment per tick.
+const login = claudeLoginWarning();
+if (login) {
+  log(`WARNING ${login.warning}`);
+  if (pickedIssue && login.days < LOGIN_COMMENT_DAYS) {
+    const marker = "<!-- autopilot:login-expiry -->";
+    const seen = Bun.spawnSync(["gh", "issue", "view", pickedIssue, "--json", "comments", "-q", ".comments[].body"], { stdout: "pipe", stderr: "ignore" });
+    if (seen.exitCode === 0 && !seen.stdout.toString().includes(marker)) {
+      const body = `⚠️ **Autopilot login expiring** — ${login.warning}\n\n${marker}`;
+      if (Bun.spawnSync(["gh", "issue", "comment", pickedIssue, "--body", body], quiet).exitCode !== 0) log(`WARNING could not comment the login warning on #${pickedIssue}`);
+    }
+  }
+}
 const prompt = pickedIssue ? `/speckit-autopilot-run ${pickedIssue}` : "/speckit-autopilot-run";
 let status: number;
 

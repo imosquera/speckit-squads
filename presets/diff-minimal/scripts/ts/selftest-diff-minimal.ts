@@ -241,6 +241,18 @@ check("plan: negation line is not a violation -> 0", () => {
   return rcIs(run(PLAN, d), 0);
 });
 
+check("plan: a path a negation introduces on its own line is not a violation -> 0", () => {
+  const d = planFeature("p4b", {
+    "plan.md": "# Plan\n\n- No change under `infra/**`; the subnet already exists\n- unchanged: `firestore.rules`\n",
+  });
+  return rcIs(run(PLAN, d), 0);
+});
+
+check("plan: a negation AFTER the path does not exempt real work in it -> 1", () => {
+  const d = planFeature("p4c", { "plan.md": "# Plan\n\n- edit `infra/main.tf`; behaviour unchanged\n" });
+  return flags(run(PLAN, d), ["plan.md:3", "infra/**"], [], "trailing 'unchanged' exempted a real touch");
+});
+
 check("plan: a restating ## Scope section is exempt, but later prose is not -> 1", () => {
   const d = planFeature("p5", {
     "plan.md": "# Plan\n\n## Scope\n\n- `firestore.rules`\n- `infra/**`\n\n## Steps\n\n- edit `infra/main.tf`\n",

@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "explicit-task-dependencies"
   name: "Explicit Task Dependencies"
-  version: "1.2.1"
+  version: "1.3.0"
   description: "Adds explicit (depends on T###) dependency declarations and an Execution Wave DAG to tasks.md, plus a /speckit-implement override that fans each wave's parallel-safe tasks out to subagents in one tool-call batch."
   author: "Quratulain-bilal"
   repository: "https://github.com/Quratulain-bilal/spec-kit-preset-explicit-task-dependencies"
@@ -13,6 +13,15 @@ requires:
   speckit_version: ">=0.4.0"
 
 provides:
+  scripts:
+    - name: "mark-tasks"
+      file: "scripts/ts/mark-tasks.ts"
+      executable: true
+      command: "speckit.implement"
+    - name: "selftest-mark-tasks"
+      file: "scripts/ts/selftest-mark-tasks.ts"
+      executable: true
+
   templates:
     - type: "template"
       name: "tasks-template"

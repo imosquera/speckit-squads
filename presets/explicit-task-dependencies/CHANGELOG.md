@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0 (2026-12-12)
+
+- Add `scripts/ts/mark-tasks.ts`: `/speckit-implement` ticks completed tasks by id (`T001,T002` or `T001..T011`) instead of hand-editing `tasks.md` with `sed`/`sd` (issue #137). Unknown ids exit 1 and write nothing.
+
 ## 1.1.0 (2026-05-29)
 
 - Add `/speckit-implement` override that walks the Execution Wave DAG and dispatches each wave's `[P]`-marked tasks to subagents in a single tool-call batch, then runs the wave's non-`[P]` tasks inline before advancing.

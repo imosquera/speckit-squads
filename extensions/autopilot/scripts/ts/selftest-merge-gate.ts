@@ -22,6 +22,10 @@ eq(listKey("merge_on_green_never_paths: \"infra/**\"\n", "merge_on_green_never_p
 eq(listKey("merge_on_green_never_paths: [\"{infra,ops}/**\", x]\n", "merge_on_green_never_paths"), ["{infra,ops}/**", "x"], "brace group kept whole");
 eq(listKey("merge_on_green_never_paths: [\n  infra/**,\n]\n", "merge_on_green_never_paths"), null, "multi-line bracket list is refused, not empty");
 eq(listKey("merge_on_green_labels:\nother: 1\n", "merge_on_green_labels"), [], "empty key is off");
+eq(listKey("merge_on_green_never_paths:\r\n  - infra/**\r\n", "merge_on_green_never_paths"), ["infra/**"], "CRLF block list");
+eq(listKey("merge_on_green_never_paths:\n  [ \"infra/**\" ]\n", "merge_on_green_never_paths"), null, "next-line bracket list is refused");
+eq(listKey("merge_on_green_never_paths: >\n  infra/**\n", "merge_on_green_never_paths"), null, "block scalar is refused");
+eq(listKey("merge_on_green_never_paths: []\nmerge_on_green_never_paths: [infra/**]\n", "merge_on_green_never_paths"), null, "duplicate key is refused");
 
 // decision
 const on = { labels: ["chore"], neverPaths: ["infra/**", ".github/**"] };
@@ -37,6 +41,9 @@ starts(decide(on, ["chore"], ["src/a.ts"], [{ state: "SKIPPED" }, { state: "NEUT
 starts(decide(on, ["chore"], ["a/b/infra/x"], green), "MERGE: ok", "infra/** is anchored at the root");
 starts(decide(on, ["chore"], ["src/a.ts"], [{ state: "SUCCESS" }, { state: "IN_PROGRESS" }]), "DRAFT: 1 check(s) not green", "pending check");
 starts(decide(on, ["chore"], ["src/a.ts"], [{ state: "FAILURE" }]), "DRAFT: 1 check(s) not green (FAILURE)", "failed check");
+const T = "2026-12-12T12:00:00Z";
+starts(decide(on, ["chore"], ["src/a.ts"], [{ state: "SUCCESS", completedAt: "2026-12-12T11:59:00Z" }, { state: "SKIPPED", completedAt: "2026-12-12T11:58:00Z" }], T), "DRAFT: 1 check(s) skipped before the PR was ready", "draft-time SKIPPED is a leftover");
+eq(decide(on, ["chore"], ["src/a.ts"], [{ state: "SUCCESS", completedAt: "2026-12-12T12:03:00Z" }, { state: "SKIPPED", completedAt: "2026-12-12T12:01:00Z" }], T), "MERGE: ok", "ready-time SKIPPED counts");
 
 console.log(failures ? `merge-gate selftest: ${failures} FAILED` : "merge-gate selftest: ok");
 process.exit(failures ? 1 : 0);

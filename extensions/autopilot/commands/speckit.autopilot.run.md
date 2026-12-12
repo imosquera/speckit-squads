@@ -860,10 +860,11 @@ moment to register:
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 GATE="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/merge-gate.ts"
+READY_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 gh pr ready "$PR"
 sleep 30
 gh pr checks "$PR" --watch --fail-fast
-bun "$GATE" "$N" "$PR"
+bun "$GATE" "$N" "$PR" --ready-at "$READY_AT"
 # => MERGE: ok | DRAFT: <reason> | UNKNOWN: <reason>
 ```
 The gate checks the mechanical half:
@@ -871,6 +872,9 @@ The gate checks the mechanical half:
 - no changed file matches `merge_on_green_never_paths`;
 - every CI check is green, and at least one succeeded. Skipped-only or no checks
   never qualifies.
+- no check is a `SKIPPED` left over from before `ready`. On that `DRAFT`, the
+  ready-time run has not registered yet. Wait a minute and run the watch and the
+  gate once more before giving up.
 
 A PR whose file list `gh` truncated, or a config it cannot read, is `UNKNOWN`. On
 anything but `MERGE: ok`, put the PR back with `gh pr ready "$PR" --undo` and quote

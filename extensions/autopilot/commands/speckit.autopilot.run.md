@@ -579,7 +579,9 @@ Then run the `after_specify` hooks — all of them, per the Operating contract's
 lifecycle-hook policy, not just the non-optional ones:
 
 - **`speckit.git.issue`** (non-optional) — syncs the rendered spec back into the
-  linked GitHub issue.
+  linked GitHub issue. It never layer-splits an `autopilot:claimed` issue, since this
+  run delivers the whole issue in one PR. A `full_stack` verdict goes in this phase's
+  comment, not into children or an `epic` label (issue #126).
 - **`speckit.git.commit`** (optional, prompts) — answer **yes**; the spec belongs on
   the branch before clarify starts editing it.
 - **Knowledge-graph refresh** — only if this project keeps a graph (a

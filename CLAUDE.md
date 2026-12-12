@@ -448,7 +448,9 @@ on first run in a project that still tracks it, so the migration is automatic.
   breakdown line must **lead with its layer word** (`- [ ] integration — wire-up…`);
   the parser anchors there, and a line reading `- [ ] wire-up …` made the
   integration child invisible to re-runs. A child is never split again: it carries a
-  layer label and a `Parent: #N` line. Single-layer specs get the layer label and no
+  layer label and a `Parent: #N` line. Nor is an `autopilot:claimed` issue on the `after_specify`
+  hook path: that run ships the whole issue in one PR, so children would be built
+  twice (issue #126). Single-layer specs get the layer label and no
   split — and a frontend feature against an API that already exists is `frontend`
   but **not** `mock-first`. `seed-graph.ts` builds the worktree's knowledge graph at creation
   (from both `worktree-add.ts` and `create-new-feature.ts`, best-effort, skippable

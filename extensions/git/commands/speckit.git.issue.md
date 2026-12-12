@@ -442,6 +442,19 @@ handler, no live endpoint. That is the whole point: the mock UI can be started
 immediately, reviewed on its own, and it freezes the data shape the backend then
 implements. The fixtures are retired by the wire-up child, never left behind.
 
+### When to split
+
+| Path | Layer split |
+|------|-------------|
+| Manual run | **Yes**, as described below. |
+| `after_specify` hook, issue carries `autopilot:claimed` | **Never.** Apply a single-layer label as usual; a `full_stack` verdict gets no layer label, no children and no `epic`. Put the verdict in the phase's issue comment (`layer: full_stack — split skipped, autopilot delivers this issue in one PR`). |
+| `after_specify` hook, no claim | **Yes**, as on a manual run. |
+
+Check the claim with `gh issue view <source_issue> --json labels --jq '.labels[].name'`.
+The autopilot run that holds it delivers the whole issue in one PR. Children opened
+mid-run would be picked by later ticks and built a second time, and an `epic` label
+would block the very issue the run is about to close (issue #126).
+
 ### Deciding
 
 Read the spec and classify each functional requirement:

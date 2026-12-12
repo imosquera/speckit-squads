@@ -9,8 +9,9 @@
 // TypeScript backend); see selectPresets() in scripts/manifest.ts.
 //
 // Usage: ./install.ts [--force] [--ts] [--ios] <project-dir>
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { STAMP, type Stamp, parseStamp, updateStamp } from "./extensions/autopilot/scripts/ts/install-stamp.ts";
 import { KINDS, type Stack, cmp, manifests, planPython, presetPriority, selectPresets } from "./scripts/manifest.ts";
 
 const REPO_DIR = import.meta.dir;
@@ -109,11 +110,17 @@ const indentErr = (out: string): void => {
   process.stderr.write(out.split("\n").map((l) => `    ${l}`).join("\n") + "\n");
 };
 
+// Items this run actually copied, and counterparts it removed: the install stamp
+// (issue #146) records the source commit for exactly these.
+const stamped: string[] = [];
+const unstamped: string[] = [];
+
 function installOne(kind: string, name: string, src: string, priority?: number): boolean {
   const prio = priority === undefined ? [] : ["--priority", String(priority)];
   const add = specify([kind, "add", "--dev", src, ...prio]);
   if (add.rc === 0) {
     console.log("  installed");
+    stamped.push(`${kind}s/${name}`);
     return true;
   }
   if (!add.out.includes("already installed")) {
@@ -135,6 +142,7 @@ function installOne(kind: string, name: string, src: string, priority?: number):
   const re = specify([kind, "add", "--dev", src, ...prio]);
   if (re.rc === 0) {
     console.log("  reinstalled (--force refresh)");
+    stamped.push(`${kind}s/${name}`);
     return true;
   }
   console.log("  FAILED during re-add:");
@@ -152,6 +160,7 @@ function removeCounterpart(other: string): boolean {
   const rm = specify(["preset", "remove", other]);
   if (rm.rc === 0 || /not installed|not found|unknown/i.test(rm.out)) {
     console.log(`  removed ${other} (other stack's counterpart)`);
+    unstamped.push(`presets/${other}`);
     return true;
   }
   console.log(`  FAILED removing ${other}:`);
@@ -209,6 +218,28 @@ for (const [kind] of KINDS) {
 // repo's CLAUDE.md, so the command -> script index is generated into the project.
 if (Bun.spawnSync([BUN, join(REPO_DIR, "scripts/gen-agent-index.ts"), REPO_DIR, PROJECT_DIR], { stdio: ["inherit", "inherit", "inherit"] }).exitCode !== 0)
   exit = 1;
+
+// Install stamp (issue #146): which source commit each item was copied from, so the
+// autopilot preflight (install-stamp.ts) can say when this project is behind. The
+// source is the main checkout, not a worktree that may be gone by the next check.
+const gitOut = (args: string[]): string | null => {
+  const r = Bun.spawnSync(["git", "-C", REPO_DIR, ...args], { stdout: "pipe", stderr: "ignore" });
+  return r.exitCode === 0 ? r.stdout.toString().replace(/\n+$/, "") : null;
+};
+const commit = gitOut(["rev-parse", "HEAD"]);
+const status = gitOut(["status", "--porcelain"]);
+const common = gitOut(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+if (commit && status !== null && (stamped.length || unstamped.length)) {
+  const source = common && basename(common) === ".git" ? dirname(common) : REPO_DIR;
+  let prev: Stamp | null = null;
+  try {
+    prev = parseStamp(readFileSync(STAMP, "utf8"));
+  } catch { /* first stamped install */ }
+  const flags = [...(tsFlag ? ["--ts"] : []), ...(iosFlag ? ["--ios"] : [])];
+  const next = updateStamp(prev, source, { commit, dirty: status !== "", flags }, stamped, unstamped);
+  writeFileSync(STAMP, JSON.stringify(next, null, 2) + "\n");
+  console.log(`==> stamped ${stamped.length} item(s) at ${commit.slice(0, 7)}${status ? " (source tree dirty)" : ""} in ${STAMP}`);
+}
 
 // Core /speckit-plan composes preset templates with Python + PyYAML, and nothing else
 // checks for it: setup-plan dies mid-run, and a hand-copied template drops every

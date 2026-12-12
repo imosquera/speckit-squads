@@ -352,6 +352,12 @@ specify extension add --dev /path/to/speckit-squads/extensions/autopilot
 # or, for the whole repo:  /path/to/speckit-squads/install.ts <project>
 ```
 
+Installs are copies. `install.ts` stamps the project with the source commit
+(`.specify/speckit-squads-install.json`), and preflight step 8 runs
+`scripts/ts/install-stamp.ts` to say once when that copy is behind, with the
+`install.ts --force` command to refresh it and the `#N:` fixes it is missing (issue #146).
+Run it by hand any time: `bun .specify/extensions/autopilot/scripts/ts/install-stamp.ts`.
+
 ## Optional: name each session after its issue (SessionStart hook)
 
 `hooks/session-title.ts` titles a Claude Code session after the speckit feature /

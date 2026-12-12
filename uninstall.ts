@@ -6,6 +6,7 @@
 // Usage: ./uninstall.ts <project-dir>
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { STAMP } from "./extensions/autopilot/scripts/ts/install-stamp.ts";
 import { KINDS, cmp, manifests } from "./scripts/manifest.ts";
 
 const REPO_DIR = import.meta.dir;
@@ -63,6 +64,12 @@ for (const f of [".specify/extensions/AGENTS.md", ".specify/scripts/bash/README.
   }
   rmSync(f, { force: true });
   console.log(`==> removed ${f}`);
+}
+
+// install.ts's source-commit stamp (issue #146) describes items that are now gone.
+if (existsSync(STAMP)) {
+  rmSync(STAMP, { force: true });
+  console.log(`==> removed ${STAMP}`);
 }
 
 console.log(`\nDone. Uninstalled from: ${PROJECT_DIR}`);

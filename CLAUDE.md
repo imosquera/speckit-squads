@@ -118,7 +118,7 @@ other member of each pair, which is how a project switches. An `-ios` preset wit
 installs under `--ios`. `gen-agent-index.ts` indexes only
 installed items. Extensions are not twinned; one copy serves every stack.
 
-Every install uses `specify ... add --dev <repo-path>`. **`--dev` records this repo as the install source; it does not symlink.** Verified in the installed specify-cli:
+Every install uses `specify ... add --dev <repo-path>`. **`--dev` installs from this repo; it does not symlink**, and it does not remember the path either: the consumer's `.specify/{extensions,presets}/.registry` entry says only `"source": "local"`, plus version, hash, priority and `installed_at`. Verified in the installed specify-cli:
 
 - `PresetManager.install_from_directory()` (`specify_cli/presets/__init__.py`) ends in `shutil.copytree(source_dir, dest_dir)` — there are no symlink calls anywhere in the preset module.
 - `ExtensionManager.install_from_directory()` (`specify_cli/extensions/__init__.py`) likewise does `shutil.copytree(source_dir, dest_dir, ignore=ignore_fn)`. The only `os.symlink` in that module is for rendered *agent skill* files in dev mode, not for the extension tree itself.
@@ -131,6 +131,28 @@ Every install uses `specify ... add --dev <repo-path>`. **`--dev` records this r
 ```
 
 Plain `./install.ts <project>` treats "already installed" as a no-op success, so it will **not** propagate edits. Use `--force` whenever you have changed anything here.
+
+**Install stamp (issue #146).** Because nothing in `specify` records the source,
+`install.ts` writes `.specify/speckit-squads-install.json` in the consumer after
+registration: `source` is this repo's **main** checkout (from `git rev-parse
+--git-common-dir`, so a worktree you installed from can be deleted later), and
+`items["extensions/<id>"|"presets/<id>"]` is `{commit, dirty, flags}` for every item
+this run actually copied. An "already installed" no-op keeps the item's old entry, a
+removed `-ios`/TS counterpart loses its entry, and a different `source` starts the
+file over. The file is ours, outside both `.registry` files, so no `specify add` or
+`remove` rewrites it. `uninstall.ts` deletes it. The format and the check live in
+`extensions/autopilot/scripts/ts/install-stamp.ts`, because the check runs on the
+consumer side, and both root scripts import it from there. Autopilot preflight step 8
+runs it. On `INSTALL: behind` it prints `<source>/install.ts --force <flags> <project>`
+(the flags are the union of the stamped entries' flags, since a refresh must repeat
+them) and every `#N:` subject in `git log <stamp>..HEAD` of the source. That is the
+cheap stand-in for "closed hindsight issues": there is no `gh` call, so no label
+filter. No stamp, an unreachable source, a commit the source lacks, a source HEAD not
+ahead of the stamp, or a dirty install at the current commit each print one
+`INSTALL: unknown` line, and the script always exits 0. A source that is dirty *now* is
+only a note on the line. The issue also asked for a `specify` status command; `specify`
+has no plugin verbs, so `bun .specify/extensions/autopilot/scripts/ts/install-stamp.ts`
+is that command. `selftest-install-stamp.ts` is the test.
 
 Note on capabilities (verified empirically): **only extensions can declare `hooks:` and register brand-new standalone commands**; a `hooks:` block or a new command in a `preset.yml` is silently dropped by `specify`. **Only presets can `wrap`/`replaces` an existing command body**; extensions add new commands and hooks but never rewrite a core command. When a feature needs both (e.g. `progress-report` wraps cycle commands *and* needs `before_*` hooks), ship it as a preset + companion extension pair.
 
@@ -389,6 +411,9 @@ on first run in a project that still tracks it, so the migration is automatic.
   PR is marked ready **before** CI is judged, since draft-skipping workflows report SKIPPED); the coordinator owns the judgment half (gates, no
   open review or delta finding, no unfinished rebase). A refused `gh pr merge` goes
   back to draft, never `--admin`. `selftest-merge-gate.ts` is the check.
+  Preflight step 8 runs `install-stamp.ts` (issue #146) and says once, never stopping,
+  when the project's installed copy is behind its source checkout: the update
+  command and the `#N:` fixes since the stamped commit (see *Install stamp*).
   Plus `/speckit-autopilot-schedule` to put `.run` on a recurring launchd timer (default every 2h, configurable; opt-in, macOS-only)
   Scheduled passes use the Claude CLI's OAuth login, which lapses silently (issue
   #142): `install`, `status` and each `autopilot-run.ts` log header read `claude auth

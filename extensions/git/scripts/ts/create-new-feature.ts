@@ -7,7 +7,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { effectiveBranchName, hasGit, writeFeatureJson } from "./git-common.ts";
+import { effectiveBranchName, featureStartPoint, hasGit, writeFeatureJson } from "./git-common.ts";
 
 const SCRIPT_DIR = import.meta.dir;
 const SELF = process.argv[1] ?? "create-new-feature.ts";
@@ -344,7 +344,10 @@ if (HAS_GIT && !dryRun) {
 if (!dryRun) {
   if (HAS_GIT) {
     // The primary checkout is never switched: branch without checkout, then a worktree.
-    const b = gitOut("branch", branchName);
+    // Start from the fetched origin base, not a local base that may lag it (issue #125).
+    const start = gitOut("branch", "--list", branchName).out.trim() ? { args: [], warning: "" } : featureStartPoint(REPO_ROOT);
+    if (start.warning) err(`[specify] Warning: ${start.warning}`);
+    const b = gitOut("branch", branchName, ...start.args);
     if (!b.ok) {
       if (gitOut("branch", "--list", branchName).out.trim()) {
         if (!allowExisting) {

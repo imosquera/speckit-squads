@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: autopilot
   name: "Issue Backlog Autopilot"
-  version: "0.5.0"
+  version: "0.6.0"
   description: "Take the highest-priority eligible open GitHub issue from backlog to a reviewed draft PR by driving the full speckit pipeline unattended (specify → clarify → plan → tasks → implement → review), auto-answering clarify questions, gating on the project's own build/test commands (web/Node/Python typecheck, tests, lint; or xcodebuild against an iOS Simulator / swift build/test for an iOS/Swift repo), and posting progress to the issue at every stage."
   author: imosquera
   license: MIT
@@ -20,6 +20,13 @@ requires:
 
 provides:
   scripts:
+    - name: merge-gate
+      file: scripts/ts/merge-gate.ts
+      executable: true
+      command: speckit.autopilot.run
+    - name: selftest-merge-gate
+      file: scripts/ts/selftest-merge-gate.ts
+      executable: true
     - name: autopilot-schedule
       file: scripts/ts/autopilot-schedule.ts
       executable: true
@@ -71,6 +78,12 @@ provides:
     - name: speckit.autopilot.schedule
       file: commands/speckit.autopilot.schedule.md
       description: "Schedule /speckit-autopilot-run on a recurring launchd timer (default every 2h, configurable); also unschedule, status, or run-now. Opt-in, macOS only"
+
+  config:
+    - name: "autopilot-config.yml"
+      template: "config-template.yml"
+      description: "Autopilot configuration (opt-in merge-on-green)"
+      required: false
 
 tags:
   - "workflow"

@@ -837,6 +837,45 @@ Then report the same summary to the user, leading with the PR URL.
 Waiting on CI? Use `gh pr checks <n> --watch --fail-fast` so the first failure
 returns immediately instead of after every check finishes.
 
+## Step 10 — Merge on green (opt-in, off by default)
+
+By default the run **ends at Step 9**. A project can opt labelled chores into
+merging themselves: `merge_on_green_labels` in
+`.specify/extensions/autopilot/autopilot-config.yml` (empty on install). With it
+empty, skip this step entirely. Otherwise each chore costs one invocation from
+backlog to closed, not a draft plus a human turn plus a hand-typed close-out
+(issue #128).
+
+**Your half first.** Do not go on unless every gate in Steps 7–9 is green, every review
+finding was fixed or carries a recorded decision, and nothing is left for the human:
+- no open Step 8a delta finding,
+- no rebase the Step 8/9 sync could not finish,
+- no deferred task or creds step.
+
+Any of those keeps the draft, and the final comment already says why. Then set `PR` to
+the number of the PR Step 9 opened, wait for CI, and ask the gate:
+```bash
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+GATE="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/merge-gate.ts"
+gh pr checks "$PR" --watch --fail-fast
+bun "$GATE" "$N" "$PR"
+# => MERGE: ok | DRAFT: <reason> | UNKNOWN: <reason>
+```
+The gate checks the mechanical half. The issue must carry a listed label and must
+not be `epic` or `on-hold`. No changed file may match `merge_on_green_never_paths`.
+Every CI check must be green, and a repo with no checks never qualifies. Anything
+but `MERGE: ok` leaves the draft as it is; quote the reason in the issue. On
+`MERGE: ok`:
+```bash
+gh pr ready "$PR" && gh pr merge "$PR" --squash
+gh issue view "$N" --json state -q .state          # must print CLOSED
+```
+Then run `/speckit-git-clean` for the worktree from the primary checkout. Its
+landed-check gates the deletion again. If `gh pr merge` refuses (branch protection
+wants an approving review, or a conflict appeared), put the PR back to draft with
+`gh pr ready "$PR" --undo` and say why in the issue. Never force it with `--admin`.
+If the issue is still open after the merge, close it with a comment naming the PR.
+
 ## Stop conditions (hard blockers only)
 
 Stop, leave the worktree intact, post what you found to the issue, and hand back to
@@ -921,7 +960,9 @@ stopping is "a human would be angry I proceeded," not "this got hard."
 ## Why it's built this way
 
 - **Draft PR, not merge** — the human keeps the final gate; autopilot does the toil,
-  not the irreversible call.
+  not the irreversible call. The one exception is opt-in per project and per label
+  (Step 10): a chore the project has listed, with CI green, no review finding open,
+  and no infrastructure path touched.
 - **Issue comments at every stage** — unattended autonomy is only safe if it's
   auditable; the issue thread becomes the flight recorder.
 - **Bind to the existing issue** — the single most common way this goes wrong is a

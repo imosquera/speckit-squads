@@ -266,6 +266,9 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
       iOS/Swift project also look at `fastlane/Fastfile`: gates are typically
       `xcodebuild build`/`test` with a `-scheme` and a simulator `-destination`,
       `swift build`/`swift test` for a package, `swiftlint`, `swiftformat --lint`.
+      A project entry point (`bun run test`, `make test`, a lane) runs as is: never
+      append a `-destination` to one, since it usually pins its own and two leave
+      `xcodebuild` with "No tests executed".
       Note which pass. If none are discoverable, say so in the report; if there is
       no macOS toolchain or simulator to run them, say that too — an unbuildable
       baseline cannot judge a cut.

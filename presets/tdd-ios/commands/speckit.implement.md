@@ -23,6 +23,12 @@ Read `plan.md` and the project's layout (`Package.swift`, `*.xcodeproj`,
 `*.xcworkspace`, `*.xctestplan`, `Makefile`, `project.yml`/`Project.swift`, …)
 and settle on the **one command that runs the whole suite**:
 
+- **The project's own test entry point**, when it has one (a `test` script in
+  `package.json`, a `Makefile` target, a fastlane lane, or a command the
+  constitution or `CLAUDE.md` names): run it **as is**. Never append a
+  `-destination` to it: such wrappers usually pin their own and forward extra
+  argv, and two destinations leave `xcodebuild` with "No tests executed". The
+  two cases below are only for a project without one.
 - **Swift package** (a `Package.swift` with test targets under `Tests/`):
   `swift test`.
 - **App project** (Xcode project or workspace): list the schemes with

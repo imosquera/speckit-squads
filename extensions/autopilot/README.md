@@ -164,6 +164,11 @@ Autopilot's gates build and test the project, unattended, so the skill resolves
 iOS gates are then `xcodebuild build|test -workspace|-project … -scheme … -destination "$DEST"`
 for an app, or `swift build` / `swift test` for a pure package; a project's own
 documented command (Makefile, fastlane lane, test plan) wins over the generic form.
+A project's own test entry point (a `package.json` `test` script, a Makefile target,
+a lane, or one the constitution names) runs **as is**, with no `-destination`
+appended: it usually pins its own, and two leave `xcodebuild` with "No tests
+executed" (issue #139). `sim-destination.ts` warns on stderr when one in the cwd
+does; stdout stays the bare destination.
 **A scheduled run on an iOS repo needs full Xcode selected and at least one iOS
 Simulator runtime installed on the machine** — launchd gives the job no UI, but
 `xcodebuild test` boots the simulator headlessly, so no logged-in Simulator.app is

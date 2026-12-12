@@ -14,6 +14,8 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    bound to one repo + checkout in both directions — a fix target in another repo is a durable stop,
                    checked before the claim rather than after it, and --cross-repo preflight skips issues already
                    delivered by a PR elsewhere;
+                   opt-in merge-on-green (`merge_on_green_labels` in autopilot-config.yml, off by default): a listed
+                   chore with green CI, no open finding and no `merge_on_green_never_paths` hit is merged and cleaned up;
                    an existing branch/worktree for an issue is reported with evidence (dirty tree, how recently the
                    checkout itself was touched, tip-commit age, tasks done, open PR) as LIVE or STALE — a STALE one
                    offers resume-or-clean when a human named the issue, and keeps the hard skip unattended, with

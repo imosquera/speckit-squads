@@ -360,6 +360,15 @@ on first run in a project that still tracks it, so the migration is automatic.
   commit, and the draft PR are **not** skippable on that path — they are the only
   gates left — and the moment the edit spreads past those bounds the run bails back
   to `/speckit-specify` and Steps 3–7.
+  **Merge-on-green is opt-in, per project and per label** (Step 10, issue #128). The
+  draft PR stays the default; `merge_on_green_labels` in `autopilot-config.yml` ships
+  empty. `merge-gate.ts` decides the mechanical half (a listed label, never `epic`/
+  `on-hold`, no changed file under `merge_on_green_never_paths`, every CI check green
+  and at least one SUCCESS — skipped-only or no checks is not green; a truncated
+  file list or an unparseable config is `UNKNOWN`, never "nothing protected"). The
+  PR is marked ready **before** CI is judged, since draft-skipping workflows report SKIPPED); the coordinator owns the judgment half (gates, no
+  open review or delta finding, no unfinished rebase). A refused `gh pr merge` goes
+  back to draft, never `--admin`. `selftest-merge-gate.ts` is the check.
   Plus `/speckit-autopilot-schedule` to put `.run` on a recurring launchd timer (default every 2h, configurable; opt-in, macOS-only)
 - `git` — feature branches + worktree + linked GitHub issue (numbered to match the spec), issue sync via `speckit.git.issue` on the `after_specify` hook, clean, PR, auto-commit hooks across all phases.
   `/speckit-git-issue` also owns **triage labels**, the input side of autopilot's

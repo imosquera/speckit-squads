@@ -75,6 +75,13 @@ comment wins) so an explicit `/speckit-autopilot-run N` on a parked issue prints
 automatic ever removes `autopilot:blocked` — clearing it is the human signal that
 the blocker is actually resolved.
 
+A decision only the owner can make is parked the same way when the run is
+unattended (`SPECKIT_AUTOPILOT_UNATTENDED=1`). An example is whether user-typed
+text may go to a third-party API without a consent step. The run never asks in
+chat. It puts the question, a recommendation and the options on the marker line
+through `park-issue.ts`, removes `autopilot:claimed`, and exits. The owner answers
+on the issue and clears the label (issue #144).
+
 ## One run, one repository
 
 An autopilot run is bound to exactly one repo and one checkout, in both directions:

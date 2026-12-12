@@ -213,6 +213,13 @@ on first run in a project that still tracks it, so the migration is automatic.
   the reason back out of — without it, removing the transient `autopilot:claimed`
   label left no durable state and one issue was re-picked in 10 consecutive runs
   (issue #32); only a human clears `autopilot:blocked`.
+  **Unattended, nothing is asked in chat.** Under `SPECKIT_AUTOPILOT_UNATTENDED=1`
+  the Operating contract routes every would-be question one of two ways. Either the
+  coordinator answers it (clarify, Step 2.5, hook prompts, a sibling command's
+  picker), or, for an owner-gated decision, it parks the issue through `park-issue.ts`
+  with the question, a recommendation and the options on the one reason line, removes
+  `autopilot:claimed` and exits. A run that asked in chat left an issue claimed with
+  nobody to answer (issue #144).
   **A run is bound to one repo and one checkout in both directions.** Input and
   schedule always were (`gh issue list` with no `--repo`; one launchd plist per repo
   root). Output was not: nothing checked where the *fix* had to land, so an issue

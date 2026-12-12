@@ -46,6 +46,25 @@ independently.
   and the draft PR are never skipped; they are the gates the fast path leans on.
 - **Stop only on a hard blocker** (see [Stop conditions](#stop-conditions)). A
   wrong-but-recoverable guess is acceptable; a wrong *irreversible* action is not.
+- **Unattended, never ask in chat.** Under `SPECKIT_AUTOPILOT_UNATTENDED=1`
+  (exported by `autopilot-run.ts`; check with
+  `echo "${SPECKIT_AUTOPILOT_UNATTENDED:-}"`, where empty, `0`, `false`, `no` and
+  `off` mean attended, as in `preflight-issues.ts`) nobody reads the chat. Never call
+  `AskUserQuestion` and never end the run on a question. Every place that would ask
+  routes here, and is handled in one of two ways:
+  - **You answer it.** This covers clarify questions (Step 4), the Step 2.5 call,
+    hook `prompt:`s (yes), and any question a sibling command puts to the user, such as
+    the `claude-ask-questions` preset's clarify picker. Answer it the way the step
+    says and record the answer in the issue thread.
+  - **The owner has to decide.** Some questions only the owner can answer, such as
+    whether user data may go to a third party without consent, spend, or a
+    destructive guess ([Stop conditions](#stop-conditions)). Those are parked:
+    the options and your recommendation go on the issue through `park-issue.ts`, the
+    claim comes off, and the run exits cleanly. See
+    [Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask).
+  An unattended run once asked such a question in chat and stopped. Nobody saw it, and
+  the issue stayed claimed until a human read the session log (issue #144).
+  Attended runs still ask.
 - **Optional lifecycle hooks run by default — `optional` is not `skip`.** Every
   registered `before_*` / `after_*` hook is part of the pipeline a human-driven run
   would get; `optional: true` in a manifest means "may be declined", not "skip when
@@ -695,7 +714,9 @@ as `/speckit-clarify` would (Clarifications session block + the affected FRs / e
 cases).
 
 If a question is **irreducibly ambiguous AND a wrong guess is irreversible** (e.g.
-"delete which production dataset?"), that's a hard blocker — see Stop conditions.
+"delete which production dataset?"), or **only the owner may answer it**, that's a
+hard blocker — see Stop conditions. Unattended, it is parked with its options, never
+asked in chat.
 
 ## Step 4.5 — `tooling` / `p3` skip plan and tasks
 
@@ -938,9 +959,14 @@ the user only when continuing would be reckless or is impossible:
   name the correct repo so a human can move the issue. *Durable.*
 - **Not a speckit repo** — no `.specify/`. (Happens before any claim; nothing to
   clean up.)
-- **Irreversible ambiguity** — a clarify or design decision that is both genuinely
-  undetermined and destructive if guessed wrong (data deletion, spend, sending real
-  messages, production migration). Ask; don't guess. *Durable.*
+- **Irreversible ambiguity or an owner-gated decision** — a clarify or design
+  decision that is genuinely undetermined and either destructive if guessed wrong
+  (data deletion, spend, sending real messages, production migration) or the owner's
+  alone to make (sending user-typed text to a third-party API without a consent step,
+  a licence, a privacy or pricing policy). It can surface at any step. Don't guess.
+  Attended, ask. Unattended, park it with the options; see
+  [Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask).
+  *Durable.*
 - **Repeated gate failure with no progress** — you've tried a fix two or three times
   and the same gate still fails for a reason you don't understand. Surface the exact
   error rather than thrash or paper over it. *Transient* — a flaky or environmental
@@ -997,6 +1023,33 @@ their own; parking them permanently is worse than re-picking them.
 
 A skipped or deferred *task* is not a blocker — note it and keep going. The bar for
 stopping is "a human would be angry I proceeded," not "this got hard."
+
+### Owner decision, unattended — park it, don't ask
+
+A run under `SPECKIT_AUTOPILOT_UNATTENDED=1` can reach a decision only the owner can
+make, at any step. Park the issue instead of asking. The park comment holds the whole
+decision, so it is the only comment for this stop. Don't post a separate "what I
+found" comment as well:
+
+```bash
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
+bun "$PARK_SCRIPT" "$N" \
+  "owner decision: <the question>? Recommend (b) <option>, because <why>. Options: (a) <option>; (b) <option>; (c) <option>" \
+  --title "❓ **Owner decision needed**"
+gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
+```
+
+- **Put the question and the recommendation first.** The reason is one line, since
+  `park-issue.ts` folds newlines, and `preflight-issues.ts` replays only its first
+  160 characters when someone re-runs `/speckit-autopilot-run N`. The options go
+  after them on the same line.
+- **Give two to four concrete options** the owner can answer with a letter, and say
+  which one you would pick and why.
+- **Then exit cleanly.** Leave the worktree as it is, as on every stop. End with a
+  report that names the parked question, not with a question. The owner replies on
+  the issue and clears `autopilot:blocked`, and the next run finds the reply in the
+  thread.
 
 ## Why it's built this way
 

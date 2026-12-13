@@ -23,6 +23,15 @@ Read `plan.md` and the project's layout (`Package.swift`, `*.xcodeproj`,
 `*.xcworkspace`, `*.xctestplan`, `Makefile`, `project.yml`/`Project.swift`, …)
 and settle on the **one command that runs the whole suite**:
 
+- **The project's own test entry point**, when it has one (a `test` script in
+  `package.json`, a `Makefile` target, a fastlane lane, or a command the
+  constitution or `CLAUDE.md` names) **and it drives `xcodebuild test` or
+  `swift test`**. A `jest`/`vitest` script in a React Native or Capacitor repo
+  doesn't count. `xcodebuild` must get exactly one `-destination`: if the entry
+  point pins one, run it as is (appending another leaves `xcodebuild` with "No
+  tests executed"); if it pins none, pass the simulator the way it takes one
+  (forwarded argv, a make variable, an env var); if it takes none, use the cases
+  below.
 - **Swift package** (a `Package.swift` with test targets under `Tests/`):
   `swift test`.
 - **App project** (Xcode project or workspace): list the schemes with

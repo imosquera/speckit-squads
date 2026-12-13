@@ -13,7 +13,11 @@ scenarios (the basic case plus each what-if), then for each one:
 3. **Refactor**: clean up test and production code, running the suite after
    each change.
 
-The suite runs with `swift test` for a Swift package, or
+The suite runs with the project's own test entry point when it has one that drives
+`xcodebuild test` or `swift test` (`bun run test`, `make test`, a fastlane lane),
+giving `xcodebuild` exactly one `-destination`: one that pins its own runs as is,
+one that takes one gets the simulator that way. Otherwise it runs with `swift test`
+for a Swift package, or
 `xcodebuild test -scheme <S> -destination 'platform=iOS Simulator,name=<device>'`
 for an app project (pick the device from `xcrun simctl list devices available`).
 During Red and Green a single test can be run with `swift test --filter` or

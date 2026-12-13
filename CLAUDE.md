@@ -370,6 +370,18 @@ on first run in a project that still tracks it, so the migration is automatic.
   open review or delta finding, no unfinished rebase). A refused `gh pr merge` goes
   back to draft, never `--admin`. `selftest-merge-gate.ts` is the check.
   Plus `/speckit-autopilot-schedule` to put `.run` on a recurring launchd timer (default every 2h, configurable; opt-in, macOS-only)
+  Scheduled passes use the Claude CLI's OAuth login, which lapses silently (issue
+  #142): `install`, `status` and each `autopilot-run.ts` log header read `claude auth
+  status --json` (`loginExpiresAt`, `loggedIn`) and warn when it is under 14 days
+  away or logged out; under 3 days the run also comments on the picked issue, once
+  per expiry date. `install`/`status` check with the job's env (plist PATH, HOME,
+  USER), not the shell's. No expiry (a setup-token) or a missing `claude` prints
+  nothing. The fix the warning names is `claude setup-token` saved to
+  `$XDG_CONFIG_HOME/speckit-squads/claude-oauth-token` (default `~/.config`),
+  `chmod 600`: `autopilot-run.ts` passes it to `claude` as `CLAUDE_CODE_OAUTH_TOKEN`
+  when that is unset — never in the plist, a log line or the repo, as with Jev's key.
+  `loginExpiryWarning()` and `oauthToken()` in `autopilot-schedule.ts` are the shared
+  helpers; `selftest-login-expiry.ts` drives them.
 - `git` — feature branches + worktree + linked GitHub issue (numbered to match the spec), issue sync via `speckit.git.issue` on the `after_specify` hook, clean, PR, auto-commit hooks across all phases.
   `/speckit-git-issue` also owns **triage labels**, the input side of autopilot's
   ranked picker: `label-issue.ts` is the single writer of `p0`..`p3`,

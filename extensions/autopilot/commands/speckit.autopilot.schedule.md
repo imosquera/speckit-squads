@@ -14,7 +14,8 @@ scheduled until you run this command, and it only ever schedules *this* repo.
   - `--interval-hours N` — cadence in hours (**default 2**, configurable to any
     positive integer).
 - `uninstall` — stop the recurring runs and remove the agent.
-- `status` — is it scheduled? show the interval, plist, and the tail of the log.
+- `status` — is it scheduled? show the interval, plist, the tail of the log, and a
+  `WARNING` line if the Claude CLI login expires within 14 days.
 - `run-now` — trigger a single pass immediately (only if already scheduled).
 
 All of these are thin wrappers over the script — run it, don't reimplement launchd
@@ -71,6 +72,19 @@ bare yields a path starting at `/` and an `exit 127` (issue #59).
 - Runs are **single-flight**: if a pass outlasts the interval, the next tick is
   skipped rather than stacking two autopilots on the same repo.
 - Output goes to `~/Library/Logs/speckit-autopilot/<repo>.log` (`status` tails it).
+- Passes run on the Claude CLI's OAuth login, which **expires**; once it lapses
+  every tick fails. `install`, `status` and each pass's log header print a
+  `WARNING` when `claude auth status` (run with the job's own PATH/HOME, not your
+  shell's) shows the login ending within 14 days or not logged in at all; under
+  3 days the pass also comments once per expiry date on the issue it picked.
+  Relay that warning.
+- **Long-lived token for unattended jobs.** Run `claude setup-token`, then save
+  the token it prints to `~/.config/speckit-squads/claude-oauth-token`
+  (`$XDG_CONFIG_HOME/speckit-squads/claude-oauth-token` if that is set) and
+  `chmod 600` it. When `CLAUDE_CODE_OAUTH_TOKEN` is unset, `autopilot-run.ts`
+  reads that file and hands the token to `claude` through its environment. The
+  token is never written into the plist (`install` rewrites it), a log line or the
+  repo; a group/world-readable file gets a `WARNING` (without the value).
 
 ## Stop conditions
 

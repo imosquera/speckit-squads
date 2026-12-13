@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { constants, homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { slugFor } from "./autopilot-schedule.ts";
+import { claudeLoginWarning, LOGIN_COMMENT_DAYS, oauthToken, slugFor } from "./autopilot-schedule.ts";
 
 const DECODER = join(import.meta.dir, "stream-decode.ts");
 const PREFLIGHT = join(import.meta.dir, "preflight-issues.ts");
@@ -79,6 +79,12 @@ if (!Bun.which("claude")) {
   process.exit(127);
 }
 
+// A `claude setup-token` token never sits in the plist (install rewrites it):
+// load it from the token file into the env the claude children get. Never logged.
+const oauth = oauthToken(process.env);
+if (oauth.warning) log(`WARNING ${oauth.warning}`);
+if (oauth.token) process.env.CLAUDE_CODE_OAUTH_TOKEN = oauth.token;
+
 // --- Backlog preflight: log what we're about to work on, or skip the tick. ---
 // This wrapper only picks; the skill body is the sole claimer, and it binds to
 // the issue passed here so the two never disagree.
@@ -129,6 +135,23 @@ if (fetched) {
 process.env.SPECKIT_AUTOPILOT_UNATTENDED = "1";
 
 log(`=== autopilot pass start :: ${PROJECT} ===`);
+// A lapsed OAuth login fails every tick silently (issue #142): say so in the
+// log header, and on the picked issue once it is close. The marker names the
+// expiry, so a re-picked issue gets one comment per login cycle, not per tick.
+const login = claudeLoginWarning(process.env);
+if (login) {
+  log(`WARNING ${login.warning}`);
+  if (pickedIssue && login.days < LOGIN_COMMENT_DAYS) {
+    const marker = `<!-- autopilot:login-expiry ${login.expiresAt} -->`;
+    const seen = Bun.spawnSync(["gh", "issue", "view", pickedIssue, "--json", "comments", "-q", ".comments[].body"], { stdout: "pipe", stderr: "ignore", timeout: 30_000 });
+    if (seen.exitCode === 0 && !seen.stdout.toString().includes(marker)) {
+      const headline = login.expiresAt === "logged-out" ? "Autopilot is not logged in"
+        : login.days <= 0 ? "Autopilot login expired" : "Autopilot login expiring";
+      const body = `⚠️ **${headline}** — ${login.warning}\n\n${marker}`;
+      if (Bun.spawnSync(["gh", "issue", "comment", pickedIssue, "--body", body], { ...quiet, timeout: 30_000 }).exitCode !== 0) log(`WARNING could not comment the login warning on #${pickedIssue}`);
+    }
+  }
+}
 const prompt = pickedIssue ? `/speckit-autopilot-run ${pickedIssue}` : "/speckit-autopilot-run";
 let status: number;
 

@@ -671,7 +671,10 @@ step 4's bail-out below still applies to a Jev-chosen fast path.
    change (<what changes, which files>); skipping spec/plan/tasks. Jev: `<record>`."
    That comment is the record a reviewer checks the call against. A full-pipeline
    call puts the same `Jev: <record>` line in Step 3's first progress comment.
-3. **Implement directly** in the worktree, then rejoin at **Step 8 — Review**.
+3. **Implement directly** in the worktree, then rejoin at **Step 8 — Review**. If the
+   change builds on another open issue's work, run
+   [the dependency check](#builds-on-another-open-issue-its-work-must-be-merged-first)
+   first.
    Review, commit, and the draft PR are **not** optional on this path: they are the
    only gates left.
 4. **Bail out to the full pipeline the moment the change stops being small.** If the
@@ -765,7 +768,9 @@ gh issue view "$N" --json labels --jq '[.labels[].name] | any(. == "tooling" or 
 
 `true` → **skip Steps 5–7**: do not run `/speckit-plan`, `/speckit-tasks` or
 `/speckit-implement` (implement's prerequisite check hard-requires `plan.md` and
-`tasks.md`). Implement directly against `spec.md` in the worktree, then apply Step 7's
+`tasks.md`). If `spec.md` builds on another open issue's work, run
+[the dependency check](#builds-on-another-open-issue-its-work-must-be-merged-first)
+first. Implement directly against `spec.md` in the worktree, then apply Step 7's
 bullets (gates green, progress comment, `after_implement` hooks) and rejoin at Step 8.
 Say "`tooling`/`p3`: skipping plan and tasks" in the progress comment.
 
@@ -790,6 +795,82 @@ scanner rather than skipping it.
 
 Run the `after_plan` hooks (the optional auto-commit — answer **yes**) per the
 lifecycle-hook policy.
+
+### Builds on another open issue? Its work must be merged first
+
+Before Step 6, read `spec.md` and `plan.md` for work this issue builds on, extends,
+reuses or waits for from another **open** issue `#D`. The fast path (your planned
+change) and the `tooling`/`p3` path (`spec.md`) make the same check before
+implementing. A closed `#D` needs none: its work is on the base or was dropped, so
+plan against the base. A `Blocked by: #D` line never gets this far, since preflight
+skips the issue while `#D` is open.
+
+**The rule: go on only when `#D`'s work is on the base branch**, meaning a PR linked
+to `#D` is merged into it. Pushed but unmerged is not enough. Building on `#D`'s
+branch or open PR would carry `#D`'s unreviewed commits into this PR: Steps 8–9
+rebase onto `origin/<base>` and keep them, Step 10 could merge them, and `#D`'s own
+squash or force-push would leave the same duplicates behind.
+
+For each such `#D`, set `D` to its number (each bash call is a fresh shell, so set it
+in every block):
+
+```bash
+D=<dependency issue number>
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+DEP_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/dep-on-remote.ts"
+bun "$DEP_SCRIPT" "$D"; echo "exit=$?"
+# exit 0  "MERGED: #D PR #P merged into <base>"
+# exit 1  "PENDING: #D waiting on #D's PR #P to merge"
+#         "PENDING: #D #D's branch <b> pushed, no PR"
+#         "NOT_ON_REMOTE: #D blocked on #D: not on the remote (…)"
+# exit 2  "UNKNOWN: #D <why>"
+```
+
+A PR counts as `#D`'s only when GitHub links it to `#D` (a closing keyword or a
+manual link). A PR that merely mentions `#D` does not.
+
+- **`MERGED`** → go on, from a fresh base. The worktree may predate the merge, so
+  run Step 8's sync block now (fetch; on `BASE: moved`, commit by path, then
+  `git rebase "origin/$BASE"`). Name the merged PR in this phase's issue comment.
+- **`PENDING`** or **`NOT_ON_REMOTE`** → a *Durable* stop. Park, release the claim,
+  and end the run:
+  1. Commit this run's own changes on the feature branch, by path, as in Step 8.
+     Never `git add -A`, and never discard anything. Don't push. A remote branch
+     reads as in progress too.
+  2. Read the worktree path, branch and tip with `git rev-parse --show-toplevel`,
+     `git branch --show-current` and `git rev-parse --short HEAD`. Write them into
+     the reason as literal text. A leftover branch or worktree makes preflight skip
+     this issue as in progress even after `autopilot:blocked` is cleared. So the
+     reason carries the cleanup command, and the tip keeps the work recoverable after
+     `-D`. Never run that command yourself.
+  3. Open the reason with the verdict's text after `PENDING: #D ` or
+     `NOT_ON_REMOTE: #D `. Pass it through a quoted heredoc so backticks and `$`
+     stay literal:
+
+```bash
+D=<dependency issue number>
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
+REASON="$(cat <<'EOF'
+waiting on #<D>'s PR #<P> to merge. Plan and WIP are committed at <tip> on <branch>. To retry once #<D>'s work is merged: clear autopilot:blocked and run `git worktree remove <worktree-path> && git branch -D <branch>`
+EOF
+)"
+bun "$PARK_SCRIPT" "$N" "$REASON" --title "🔗 **Waiting on #$D**"
+gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
+```
+
+- **`UNKNOWN`** → a lookup failed (or `#D` is not an issue), which is **never**
+  `MERGED`. Park it as above, with that line as the reason. Not a transient stop:
+  by now this run's worktree exists, and a leftover worktree makes unattended
+  preflight skip the issue silently on every later tick. A park is visible; a
+  human clears it once `#D` resolves.
+
+**Never build on, merge, rebase onto or cherry-pick another issue's unmerged
+branch. Never copy files out of another worktree or checkout**, committed or not.
+**Never poll, sleep or wait** for `#D` to be pushed or merged. Another session owns
+that work. One run waited about an hour and then copied a sibling's
+work-in-progress into its own branch. After both merged, the sibling needed a rebase
+to drop the duplicates (issue #143).
 
 ## Step 6 — Tasks
 
@@ -1012,6 +1093,11 @@ the user only when continuing would be reckless or is impossible:
   gate can pass on the next tick. But if the issue thread already carries a comment
   from an **earlier run** reporting the *same* gate failing the same way, that's not
   flakiness, it's a standing blocker: treat it as durable.
+- **Dependency not merged**: the spec or plan builds on another open issue's work,
+  and `dep-on-remote.ts` says `PENDING` (a linked PR is open, or a branch is pushed
+  with no PR) or `NOT_ON_REMOTE`. Only `MERGED` goes on. See
+  [the dependency check](#builds-on-another-open-issue-its-work-must-be-merged-first).
+  *Durable*, and so is its `UNKNOWN` answer.
 
 ### Clean up on every stop — transient claim off, durable block on
 

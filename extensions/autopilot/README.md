@@ -304,6 +304,45 @@ is already parked, so a re-park adds no duplicate comment.
 Parking is not closing: a linked PR is strong evidence, not proof that it resolves
 the issue, and that call is a human's.
 
+## Building on another issue's work (`dep-on-remote.ts`)
+
+A `Blocked by: #N` line keeps an issue out of the pick until `#N` closes. A plan can
+still say to build on an open sibling's work, and that work may exist only in
+another session's worktree. One run in that spot polled for about an hour, then
+copied the sibling's work-in-progress files into its own branch. After both merged,
+the sibling needed a rebase to drop the duplicates (issue #143).
+
+Pushed is not enough either. Building on a sibling's open PR or pushed branch
+carries its unreviewed commits into this PR, and the sibling's own squash or
+force-push leaves the same duplicates behind. **A run goes on only once the
+dependency's work is merged into the base branch.**
+
+So at plan time (before implementing, on the fast and `tooling`/`p3` paths) the
+skill asks `dep-on-remote.ts <D>` where `#D`'s work is:
+
+```
+MERGED: #125 PR #153 merged into main               exit 0  go on, after syncing with a fresh origin/<base>
+PENDING: #147 waiting on #147's PR #161 to merge    exit 1  park
+PENDING: #D #D's branch <b> pushed, no PR           exit 1  park
+NOT_ON_REMOTE: #D blocked on #D: not on the remote  exit 1  park
+UNKNOWN: #D <why>                                   exit 2  park (a leftover worktree would block silently)
+```
+
+A PR is `#D`'s only when GitHub links it to the issue (`closedByPullRequestsReferences`:
+a closing keyword or a manual link). A PR that merely mentions `#D` is not, so this
+does no text search at all. A merged PR counts only when it merged into the default
+branch. A pushed branch whose name has a `/`-segment starting `D-` or `DDD-` makes
+`#D` `PENDING`, unless it is the head of a closed, unmerged linked PR. A fork PR's
+head name is ignored.
+
+A park commits the run's WIP on its own branch without pushing it. The reason, passed
+through a quoted heredoc, names the tip commit and the exact
+`git worktree remove … && git branch -D …` cleanup. A leftover branch would
+otherwise keep preflight skipping the issue even after `autopilot:blocked` is
+cleared. The skill never builds on, merges, rebases onto or cherry-picks another
+issue's unmerged branch. It never copies files out of another worktree, and never
+waits for a sibling.
+
 ## Binding a worktree to an existing issue
 
 Autopilot creates its worktree with `GIT_BRANCH_NAME` set, which makes

@@ -127,10 +127,13 @@ order the two `speckit.specify` layers compose in does not matter.
 ## Anti-false-positive rules in the plan check
 
 A plan that *restates* an exclusion is doing the right thing and must not be
-flagged for it. Two classes of line are skipped:
+flagged for it. Three kinds of mention are skipped:
 
 - any line whose own text negates — `MUST NOT`, `do not touch`, `out of scope`,
   `excluded`, `no changes to`, `leave alone`, `untouched`;
+- any path mention that `no change`, `not touched` or `unchanged` precedes on
+  the same line (``No change under `infra/**` ``) — only a preceding one, so
+  "edit `infra/main.tf`, behaviour unchanged" is still flagged;
 - every line under a heading matching `scope`, `non-goals`, `corrections`, or
   `constraints`, up to the next heading of the same or a shallower level.
 

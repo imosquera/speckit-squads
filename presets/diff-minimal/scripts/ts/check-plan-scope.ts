@@ -66,6 +66,14 @@ const NEGATION = new RegExp(
     String.raw`|leave\s+(it\s+)?alone|untouched`).replaceAll(String.raw`\s`, S),
   "i",
 );
+// A mention a negation introduces earlier on its own line ("No change under
+// `infra/**`") restates the exclusion too (issue #141). Only a preceding one
+// counts: "edit `infra/main.tf`, behaviour unchanged" is still real work there.
+// `untouched`, `must not touch` and `out of scope` already exempt the whole line.
+const NEGATED_BEFORE = new RegExp(
+  String.raw`no\s+changes?|not\s+touched|unchanged`.replaceAll(String.raw`\s`, S),
+  "i",
+);
 // Whole sections that exist to restate the exclusions.
 const EXEMPT_HEADING = /scope|non-goals?|out of scope|corrections|constraints/i;
 
@@ -101,7 +109,13 @@ function checkDir(arg: string): number {
       if (exemptUntil !== null) continue;
       if (NEGATION.test(line)) continue;
       for (const [listed, pat] of patterns) {
-        if (pat.test(line)) {
+        // Every mention must be negated, each within its own clause: "No change
+        // under `infra/**`; edit `infra/x.tf`" is still real work in infra/.
+        // Lazy globs, so a greedy `**` cannot swallow the later mention into the first.
+        const lazy = pat.source.replaceAll(".*", ".*?").replaceAll("[^/]*", "[^/]*?");
+        const touched = Array.from(line.matchAll(new RegExp(lazy, pat.flags + "g")))
+          .some((m) => !NEGATED_BEFORE.test(line.slice(0, m.index).split(/;|\.\s/).pop()!));
+        if (touched) {
           // A folded block can be a whole paragraph; keep the report readable.
           let text = strip(line);
           const cps = Array.from(text);

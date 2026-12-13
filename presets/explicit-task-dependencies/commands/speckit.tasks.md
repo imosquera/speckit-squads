@@ -74,6 +74,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Generate tasks organized by user story (see Task Generation Rules below)
    - Generate dependency graph showing user story completion order
    - Build an Execution Wave DAG that groups tasks into waves by dependency resolution — tasks within the same wave can run in parallel, each wave starts after its dependencies complete
+   - Set `[P]` wave by wave (see the [P] marker rule below): compare each task's file set with those of the other tasks in its wave, mark it `[P]` if it is disjoint from all of them, leave it unmarked if it shares a file with one, if its files cannot all be named, or if it is alone in its wave. Do this after the waves exist — `[P]` depends on which tasks share a wave
    - Validate task completeness (each user story has all needed tasks, independently testable)
 
 4. **Generate tasks.md**: Use `templates/tasks-template.md` as structure, fill with:
@@ -93,10 +94,10 @@ You **MUST** consider the user input before proceeding (if not empty).
 5. **Report**: Output path to generated tasks.md and summary:
    - Total task count
    - Task count per user story
-   - Parallel opportunities identified
+   - Parallel opportunities identified (`[P]` tasks per wave)
    - Independent test criteria for each story
    - Suggested MVP scope (typically just User Story 1)
-   - Format validation: Confirm ALL tasks follow the checklist format (checkbox, ID, labels, file paths)
+   - Format validation: Confirm ALL tasks follow the checklist format (checkbox, ID, labels, file paths), and that every task whose file set is disjoint from those of the other tasks in its wave carries `[P]`
 
 6. **Check for extension hooks**: After tasks.md is generated, check if `.specify/extensions.yml` exists in the project root.
    - If it exists, read it and look for entries under the `hooks.after_tasks` key
@@ -147,7 +148,13 @@ Every task MUST strictly follow this format:
 
 1. **Checkbox**: ALWAYS start with `- [ ]` (markdown checkbox)
 2. **Task ID**: Sequential identifier (T001, T002, T003...) in declaration order. Actual execution order is derived from dependencies and the Execution Wave DAG.
-3. **[P] marker**: Include ONLY if task can run in parallel with other ready tasks once any listed dependencies are satisfied
+3. **[P] marker**: Marks a task that can run in parallel with other ready tasks once any listed dependencies are satisfied. `/speckit-implement` dispatches only a wave's `[P]` tasks to subagents; every unmarked task runs inline, one after another. So:
+   - A task's **file set** is every file (or directory) it actually creates or edits, including incidental edits such as a dependency added to a package manifest. The description MUST name all of them. A directory overlaps every file beneath it.
+   - `[P]` is REQUIRED when the task shares its Execution Wave with other tasks and its file set is disjoint from each of theirs.
+   - `[P]` is forbidden when the task shares a file with another task in its wave; those tasks run inline in declaration order.
+   - `[P]` is forbidden when the task's files cannot all be named. An unknown file set is not disjoint; make the description specific enough to name them, or leave the task unmarked.
+   - A task alone in its wave is left unmarked.
+   - Sharing across waves does not count. Do not withhold `[P]` because tasks in other waves touch the same files — the DAG already orders those.
 4. **[Story?] label**: REQUIRED for user story phase tasks only
    - Format: [US1], [US2], [US3], etc. (maps to user stories from spec.md)
    - Setup phase: NO story label
@@ -162,7 +169,7 @@ Every task MUST strictly follow this format:
 - ✅ CORRECT: `- [ ] T001 Create project structure per implementation plan`
 - ✅ CORRECT: `- [ ] T005 [P] Implement authentication middleware in src/middleware/auth.py`
 - ✅ CORRECT: `- [ ] T012 [P] [US1] Create User model in src/models/user.py`
-- ✅ CORRECT: `- [ ] T014 [US1] Implement UserService in src/services/user_service.py (depends on T012, T013)`
+- ✅ CORRECT: `- [ ] T014 [P] [US1] Implement UserService in src/services/user_service.py (depends on T012, T013)`
 - ❌ WRONG: `- [ ] Create User model` (missing ID and Story label)
 - ❌ WRONG: `T001 [US1] Create model` (missing checkbox)
 - ❌ WRONG: `- [ ] [US1] Create User model` (missing Task ID)

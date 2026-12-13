@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0 (2026-12-12)
+
+- `/speckit-tasks` must mark a task `[P]` when its file set (every file it actually edits, all named in its description) is disjoint from those of the other tasks in its wave, and must not when it shares one, when its files can't all be named, or when it is alone in its wave (issue #148). An implement run had nine tasks each editing a different file, none marked `[P]`, so all ran inline instead of fanning out. The template's sample tasks now name their files with story-distinct placeholders, and their `[P]` marks and DAG follow the rule.
+
 ## 1.3.0 (2026-12-12)
 
 - Add `scripts/ts/mark-tasks.ts`: `/speckit-implement` ticks completed tasks by id (`T001,T002` or `T001..T011`) instead of hand-editing `tasks.md` with `sed`/`sd` (issue #137). Unknown ids exit 1 and write nothing.

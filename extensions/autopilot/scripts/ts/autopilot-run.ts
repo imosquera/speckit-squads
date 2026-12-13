@@ -8,10 +8,11 @@
 //     pass can be re-decoded later without re-running it.
 
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmdirSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { constants, homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { claudeLoginWarning, LOGIN_COMMENT_DAYS, oauthToken, slugFor } from "./autopilot-schedule.ts";
+import { CLAIM_FILE_ENV, claimToRelease } from "./claim-issue.ts";
 
 const DECODER = join(import.meta.dir, "stream-decode.ts");
 const PREFLIGHT = join(import.meta.dir, "preflight-issues.ts");
@@ -60,14 +61,23 @@ try {
 }
 
 let pickedIssue = "";
+// claim-issue.ts writes the issue number here only when THIS run claimed it.
+const claimFile = `${lock}.claim`;
+rmSync(claimFile, { force: true });
 // Runs on every exit. Removing `autopilot:claimed` is a safety net for a session
-// that died before its own cleanup; `autopilot:blocked` is never touched here.
+// that died before its own cleanup, and only for a claim the session recorded as
+// its own: a run that yielded must not strip the winner's label (issue #147).
+// `autopilot:blocked` is never touched here.
 process.on("exit", () => {
-  if (pickedIssue) {
+  let recorded: string | null = null;
+  try { recorded = readFileSync(claimFile, "utf8"); } catch { /* never claimed */ }
+  const claimed = claimToRelease(recorded);
+  if (claimed) {
     try {
-      Bun.spawnSync(["gh", "issue", "edit", pickedIssue, "--remove-label", "autopilot:claimed"], { stdout: "inherit", stderr: "ignore" });
+      Bun.spawnSync(["gh", "issue", "edit", claimed, "--remove-label", "autopilot:claimed"], { stdout: "inherit", stderr: "ignore" });
     } catch { /* gh missing */ }
   }
+  rmSync(claimFile, { force: true });
   try { rmdirSync(lock); } catch { /* already gone */ }
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -133,6 +143,7 @@ if (fetched) {
 // hard SKIP instead of a resume-or-clean offer (issue #60). Bun.spawn snapshots
 // env at startup, so the claude spawns below pass process.env explicitly.
 process.env.SPECKIT_AUTOPILOT_UNATTENDED = "1";
+process.env[CLAIM_FILE_ENV] = claimFile;
 
 log(`=== autopilot pass start :: ${PROJECT} ===`);
 // A lapsed OAuth login fails every tick silently (issue #142): say so in the

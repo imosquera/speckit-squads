@@ -21,8 +21,8 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    checkout itself was touched, tip-commit age, tasks done, open PR) as LIVE or STALE — a STALE one
                    offers resume-or-clean when a human named the issue, and keeps the hard skip unattended, with
                    every unknown resolving to LIVE;
-                   the claim label is verified read-after-write against the issue's labeled timeline event, so a run
-                   that only re-added a claim another run already holds yields instead of colliding;
+                   the claim label is written and verified read-after-write against the issue's labeled timeline event
+                   by claim-issue.ts, so a run that only re-added a claim another run already holds yields instead of colliding;
                    the per-repo log stamps each line with the event's own timestamp and tags it with the
                    subagent that produced it, and the raw stream-json is tee'd to <slug>.raw.jsonl for re-decoding;
                    a small, unambiguous change skips spec/clarify/plan/tasks and goes straight to implementation

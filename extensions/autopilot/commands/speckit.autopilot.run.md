@@ -453,36 +453,36 @@ its eligibility check and mistake it for a competing run (the "self-starve" bug)
 Because claiming now happens exactly once, per run, inside the skill, that
 confusion can't happen — you always know the claim on your picked issue is yours.
 
-**Verify the claim is yours** — adding a label that is already there is a silent
-no-op, so a successful `gh issue edit` proves nothing on its own. GitHub records a
-`labeled` timeline event only when the label was actually *added*, so read the
-newest one before and after your edit: if it did not change, your add was the no-op
-and the standing claim belongs to another run.
+**Claim with the script — never hand-roll the label write.** `claim-issue.ts` is
+the one writer of `autopilot:claimed`, and it verifies the claim is yours: adding a
+label that is already there is a silent no-op, so a successful `gh issue edit`
+proves nothing on its own. GitHub records a `labeled` timeline event only when the
+label was actually *added*, so the script reads the newest one before and after its
+edit: if it did not change, your add was the no-op and the standing claim belongs
+to another run:
 
 ```bash
-claim_event() {   # newest `labeled autopilot:claimed` event, "" when unreadable
-  gh api "repos/{owner}/{repo}/issues/$N/timeline" --paginate \
-    --jq '[.[] | select(.event=="labeled" and .label.name=="autopilot:claimed")
-           | .created_at] | last // empty' 2>/dev/null | tail -1
-}
-gh label create "autopilot:claimed" --color "0075ca" \
-  --description "Autopilot is actively working this issue" 2>/dev/null || true
-BEFORE="$(claim_event)"
-gh issue edit "$N" --add-label "autopilot:claimed" \
-  || { echo "claim failed on #$N — stopping rather than risk a collision"; exit 1; }
-AFTER="$(claim_event)"
-if [ -n "$AFTER" ] && [ "$AFTER" = "$BEFORE" ]; then
-  echo "#$N was already claimed by another run at $AFTER — yielding"
-  exit 1
-fi
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+CLAIM_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/claim-issue.ts"
+bun "$CLAIM_SCRIPT" "$N"
+# => "CLAIMED: #42"  (exit 0 — the claim is yours)
+#    "YIELD: #42 was already claimed by another run at <time> by <login> — yielding"  (exit 1)
+#    "FAILED: claim failed on #42 — stopping rather than risk a collision"  (exit 1)
+#    usage error (bad or missing issue number)  (exit 2)
 ```
 
+Only `CLAIMED:` means proceed; on `YIELD:`, `FAILED:` or exit 2 stop and report
+the line.
 Two rules make that check safe to act on. **When you yield, do not remove the
 label** — it is the other run's claim, and the cleanup snippets below apply only to
-a claim you won. And when both reads come back empty (the timeline call failed, no
-network, a token without the scope), **proceed**: the verification is an added
-layer, and losing it leaves you exactly where every run stood before it existed,
-not somewhere worse.
+a claim you won. Leave it after `FAILED:` too: a request that timed out may still
+have applied the label, but whether it did, and for whom, is unknown, and a stale
+claim costs a human one label removal where stripping another run's claim causes
+a double run. And when the timeline is
+unreadable (the call failed, no network, a token without the scope), the script
+**proceeds** and says so (`CLAIMED: #42 — timeline unreadable, race check
+skipped`): the verification is an added layer, and losing it leaves you exactly
+where every run stood before it existed, not somewhere worse.
 
 Labeling still isn't a distributed lock, so treat the whole thing as
 defense-in-depth: the local single-flight lock in `autopilot-run.ts` serializes
@@ -1000,8 +1000,11 @@ the user only when continuing would be reckless or is impossible:
 Two distinct pieces of state, and getting only the first one right is what made
 issue #32 re-pick a single issue in **10 consecutive sessions**.
 
-**Always** remove the claim — a stuck claim on a dead run would block the issue
-forever:
+**Always** remove a claim you won — a stuck claim on a dead run would block the
+issue forever. The one exception is a Step 1 claim that printed `YIELD:` or
+`FAILED:`: that label is not yours (or not known to be), so leave it in place.
+Under `autopilot-run.ts` the same rule holds for its exit-handler safety net,
+which unclaims only an issue `claim-issue.ts` recorded as this run's `CLAIMED:`.
 ```bash
 gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
 ```

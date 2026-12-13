@@ -188,9 +188,27 @@ refresh: a run without them leaves installed language presets as they are (and s
 one flag, `--force` removes the other member of each pair, so it is how you switch. The extensions have
 one copy each that serves every stack.
 
-`--dev` records this checkout as the install source, but it does **not** symlink: `specify` copies the
+`--dev` installs from this checkout, but it does **not** symlink: `specify` copies the
 directory into the project (`shutil.copytree`) for both presets and extensions. Edits made here are
 therefore **not** picked up live — re-run `./install.ts --force <project>` to refresh a consumer.
+
+So that a stale copy is noticed, `install.ts` stamps the project with where it came from
+(issue #146). `.specify/speckit-squads-install.json` holds this repo's main checkout path, with
+`$HOME` as `~`. Per item, it holds the source commit it was copied from (unknown for an item a
+run found installed and left alone), whether the tree was dirty, and the `--ts`/`--ios` flags.
+
+The autopilot preflight runs `.specify/extensions/autopilot/scripts/ts/install-stamp.ts`, which
+you can run by hand too. It compares the stamp with the source's default branch as last fetched
+(`origin/HEAD`, else `main`), not with whatever branch the checkout is on, and fetches nothing.
+When the copy is behind, it prints:
+- the update command, with the flags repeated, plus a `switch`/`pull --ff-only` when the
+  checkout is not on that tip;
+- a pathless summary for issue comments;
+- the `#N:` changes landed since then, read from `git log` here with no `gh` call.
+
+A missing stamp, a source not on this machine, or an unknown commit prints one
+`INSTALL: unknown` line and is never an error. `specify` has no status verb we could extend, so
+the script is the check.
 
 The repo's own JavaScript tooling is TypeScript run by [bun](https://bun.sh) and typechecked by
 TypeScript 7: run `bun install` once in the checkout, then `bun run typecheck`. The install pre-flight
@@ -217,7 +235,7 @@ mapping for the items actually installed (so not the skipped twin) into the cons
 `.specify/extensions/<id>/scripts/…`, never into the flat core tree, and command names do
 not predict script names (`/speckit-git-feature` runs `create-new-feature.ts`) — so the
 mapping has to travel with the install rather than live only in this repo's docs.
-`uninstall.ts` removes both generated files.
+`uninstall.ts` removes both generated files and the install stamp.
 
 `install.ts` and `uninstall.ts` auto-discover every `extensions/*/extension.yml`, so new commands are included automatically once their manifest exists.
 

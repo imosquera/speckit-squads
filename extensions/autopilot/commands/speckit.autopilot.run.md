@@ -238,6 +238,24 @@ step after writing code is worse than one that never starts.
    claimed. Name the fix: `python3 -m pip install pyyaml`, or point
    `SPECKIT_PYTHON_EXECUTABLE` at a Python that has it. Never work around it
    mid-plan.
+8. **Is the installed copy behind its source?** (advisory, non-blocking — issue #146).
+   Every extension and preset here is a copy, stamped by the source's `install.ts`
+   with the commit it came from. A copy that is behind keeps hitting bugs already
+   fixed upstream:
+   ```bash
+   PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+   STAMP_CHECK="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/install-stamp.ts"
+   [ -f "$STAMP_CHECK" ] && bun "$STAMP_CHECK" "$PROJECT_DIR"
+   ```
+   The comparison is against the source's default branch (as last fetched), not
+   whatever branch its checkout is on. On `INSTALL: behind`, say it **once**, now, in
+   this session's output: quote the `update:` command and the `changes since install`
+   list as printed. In the Step 2 issue comment put **only** the `summary:` line. It
+   has no paths: the `update:` line carries local paths, with the username in them,
+   and never goes to GitHub. Then go on with this run. Never run the update yourself:
+   it rewrites `.specify/` under the run. `INSTALL: current` or `INSTALL: unknown`
+   (no stamp, source not on this machine, commit not found): say nothing. The
+   script always exits 0, so this step can never stop the run.
 
 ## Step 1 — Pick the highest-ranked eligible issue (or validate the given one)
 

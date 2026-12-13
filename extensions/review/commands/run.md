@@ -167,16 +167,22 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
 
    **6b. Wait contract — do not poll, do not narrate.**
 
-   After dispatching, you **MUST NOT** emit a turn that only reports on the
+   After the dispatch turn, you **MUST NOT** emit a turn that only reports on the
    reviewers' status. "Waiting on the four reviewers", "three passes still
    running", "I'll stop polling and wait" are all the same anti-pattern: they
    consume a turn and change nothing. Completion notifications arrive on their
    own; you do not need to check for them.
 
    Either do useful work that cannot conflict with a reviewer (verify a claim you
-   already flagged, check CI, draft the PR body) or stop and produce no output at
-   all until a notification arrives. Do not edit files the reviewers are reading —
-   which is why step 8 waits for every reviewer to finish.
+   already flagged, check CI, draft the PR body) or end the turn with **one**
+   status line naming the reviewers dispatched (e.g. "7 reviewers running — code,
+   architecture, comments, tests, errors, types, simplify; I'll apply fixes when
+   they report"), then stop until a notification arrives. That line is allowed
+   once, at dispatch. A notification turn while other reviewers are still running
+   ends the same way: one line on what that reviewer returned (e.g. "code: 3
+   findings; 6 reviewers still running"), then stop. Do not end on an empty turn
+   (the harness flags it), and do not spawn a placeholder agent to fill the wait. Do not edit files the
+   reviewers are reading — which is why step 8 waits for every reviewer to finish.
 
    **6c. Hang recovery.**
 

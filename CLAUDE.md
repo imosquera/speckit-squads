@@ -629,7 +629,9 @@ on first run in a project that still tracks it, so the migration is automatic.
   `SCOPE ERROR:` refusal — not a review of whatever was lying around — when the branch
   or the range doesn't check out. Two turn-burners are named in the same step: 6b
   forbids status-only turns after dispatch (the model already knows not to poll and
-  polls anyway — eleven consecutive no-op turns in one run), and 6c gives the hang its
+  polls anyway — eleven consecutive no-op turns in one run; the dispatch turn itself
+  ends on one status line naming the reviewers, not on an empty turn the harness
+  flags, issue #138), and 6c gives the hang its
   recovery (no output and no elapsed-time movement for 10 min → `TaskStop`, run that
   aspect inline, and report it as `degraded`, never as a clean pass).
   **A base, not a `base...HEAD` range, and the file list — not the diff — is the

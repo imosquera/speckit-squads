@@ -310,6 +310,7 @@ bun "$PREFLIGHT_SCRIPT" /tmp/autopilot_issues.json "$N" --cross-repo
 # With no input, auto-pick the highest-ranked eligible issue:
 bun "$PREFLIGHT_SCRIPT" /tmp/autopilot_issues.json --cross-repo
 # => "PICK: #42 \"Fix the thing\" [p0, bug] (7 open — 2 parked, 1 in-progress)"  or  "SKIP: ..."
+# Either PICK may be followed by "PRIOR: 42 <url> closed-unmerged head=<branch>: <note>" lines.
 ```
 
 **Always pass `--cross-repo`.** The rest of the eligibility check only sees *this*
@@ -380,10 +381,36 @@ write here (and a delivered issue does not stop preflight's scan, so it can also
 surface one while still picking a different issue). Parking is idempotent: an issue
 that already carries `autopilot:blocked` is left alone rather than re-commented.
 
+**`PRIOR:` lines after a `PICK:` are earlier attempts — read them before you design
+anything.** A closed, unmerged PR linked to the issue — by URL in its thread, or by
+`Closes #N` in the PR body — never blocks the pick, but `--cross-repo` lists each one
+after the verdict with its closing note: the comment it was closed with (bot
+comments and `<!-- … -->` markup skipped), at most 400 characters:
+
+```
+PICK: #42 "Speed up search" (explicit)
+PRIOR: 42 https://github.com/o/r/pull/9 closed-unmerged head=042-cache-results: Measured: p95 unchanged, closing.
+```
+
+The issue body may still prescribe the very approach a prior PR tried: in issue #140
+a run re-implemented a fix that had been measured and closed as not helping, and
+re-pushed its old branch name. **When a note ends in `…` or reads `no closing
+comment`, read the PR itself** (`gh pr view <url> --comments`) before deciding
+anything. `PRIOR: <n> unknown — …` means the closing-PR lookup failed or was capped:
+the list may be incomplete, so check `gh pr list --state closed --search "<n>"` by
+hand. Carry every `PRIOR:` line into Step 2's first comment, Step 3's specify input,
+and the plan (Step 5) or the fast-path comment (Step 2.5), and say there **why this
+attempt differs**. A PR closed for process reasons — no stated reason, stale,
+conflicts, superseded — is no verdict on its approach: proceed, and record "prior
+PR closed without a stated reason". Only when the PR's own note or thread shows the
+approach was **tried and rejected, or measured failing**, and this attempt would
+repeat it, does the issue need a human rather than another run — a *Durable* stop
+(see [Stop conditions](#stop-conditions)). No `PRIOR:` lines → nothing to do.
+
 `gh issue list` already excludes PRs, so you won't accidentally grab one.
 
 **Report the pick** to the user in one line (number, title, why it was chosen over
-older ones that were skipped) before you start building.
+older ones that were skipped, and any `PRIOR:` PRs) before you start building.
 
 ## Step 1.5 — Confirm the fix belongs in THIS repo
 
@@ -551,6 +578,17 @@ mismatched numbering.
    unrecoverable direction.
 1. Derive a slug from the issue title (kebab-case, trimmed) and the branch name
    `NNN-slug`, zero-padded to the repo's convention (e.g. `082-signup-thankyou`).
+   **The name must be unused.** Reusing a closed PR's branch re-pushes onto the dead
+   attempt (issue #140), and `create-pr.ts`'s `gh pr view <branch>` then resolves
+   the old CLOSED PR, prints `[OK] PR already exists`, and opens nothing. A name is
+   taken when it equals any `PRIOR:` line's `head=`, or either of these finds it:
+   ```bash
+   [ "$(gh pr list --head "$NAME" --state all --json number --jq length)" != 0 ]  # any PR, any state
+   git ls-remote --exit-code --heads origin "$NAME" >/dev/null                  # remote branch exists
+   ```
+   If taken, append `-2`, then `-3`, … and use the first suffix none of the three
+   checks takes. `GIT_BRANCH_NAME` is used verbatim, so this is the only place the
+   suffix can go.
 2. Create the branch + worktree **without** creating an issue, and bind it to `#N`
    in the same call. `GIT_BRANCH_NAME` makes `/speckit-git-feature` skip issue
    creation (per its own contract); `--source-issue` tells it which existing issue
@@ -602,7 +640,8 @@ mismatched numbering.
    (see the extension README): any session you open or **resume inside this
    worktree** is auto-titled `#N: <issue title>`.
 6. **Post the first progress comment** on the issue: "🤖 Autopilot picked this up —
-   worktree `NNN-slug` created. Starting spec."
+   worktree `NNN-slug` created. Starting spec." With `PRIOR:` lines, add a
+   **Prior attempts** list: each PR URL and its one-line closing note.
 
 ## Step 2.5 — Is this small enough to skip the ceremony?
 
@@ -669,6 +708,7 @@ step 4's bail-out below still applies to a Jev-chosen fast path.
    downstream breaks.
 2. **Post the decision** as the issue comment for this phase: "🤖 Fast path — small
    change (<what changes, which files>); skipping spec/plan/tasks. Jev: `<record>`."
+   With `PRIOR:` lines, add "Prior attempts: <PR> — <why this change differs>".
    That comment is the record a reviewer checks the call against. A full-pipeline
    call puts the same `Jev: <record>` line in Step 3's first progress comment.
 3. **Implement directly** in the worktree, then rejoin at **Step 8 — Review**. If the
@@ -685,7 +725,9 @@ step 4's bail-out below still applies to a Jev-chosen fast path.
 ## Step 3 — Specify
 
 Run `/speckit-specify` with the **issue body as the input** so the spec is grounded in
-what was actually asked. Let it write `spec.md` and sync the issue. If the body is
+what was actually asked, followed by Step 1's `PRIOR:` lines (if any) under a
+"Prior attempts (closed, unmerged)" heading, so the spec does not prescribe a fix
+already shown not to work. Let it write `spec.md` and sync the issue. If the body is
 thin, enrich the spec from the title + any linked context, but don't invent scope the
 issue didn't imply.
 
@@ -788,6 +830,11 @@ validate-loop, author the Constitution Check right the first time:
   `### IX` heading hijacks the section → "NO VERDICT".
 - **Bare verdict tokens** — `PASS` / `VIOLATES` / `N/A` with no trailing punctuation
   (`**VIOLATES.**` fails; `**VIOLATES**` passes).
+
+**With `PRIOR:` lines from Step 1, `plan.md` gets a short `## Prior attempts`
+section**: one bullet per closed PR (URL, what it tried, its closing note) and what
+this plan does differently. It is outside the Constitution Check, so it cannot
+trip the validator.
 
 Also honor whatever presets are enabled: check `.specify/presets/.registry`; if
 `parse-dont-validate` is enabled, add the `## Parse Boundaries` section and run its
@@ -1087,6 +1134,11 @@ the user only when continuing would be reckless or is impossible:
   Attended, ask. Unattended, park it with the options; see
   [Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask).
   *Durable.*
+- **Repeating a rejected prior attempt** — a `PRIOR:` PR's closing note or thread
+  shows its approach was tried and rejected, or measured failing, and the issue still
+  prescribes that approach, so this run would only repeat it (issue #140). Park
+  naming the prior PR and what it found. Not for a PR closed without a stated reason,
+  as stale, for conflicts, or as superseded — record that and proceed. *Durable.*
 - **Repeated gate failure with no progress** — you've tried a fix two or three times
   and the same gate still fails for a reason you don't understand. Surface the exact
   error rather than thrash or paper over it. *Transient* — a flaky or environmental

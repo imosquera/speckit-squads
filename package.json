@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "set -e; for f in test-*.ts $(find scripts extensions presets -name 'selftest-*.ts' | sort); do echo \"==> $f\"; bun \"$f\"; done; s=extensions/autopilot/scripts/ts/sim-destination.ts; if [ -f \"$s\" ]; then echo \"==> $s --selftest\"; bun \"$s\" --selftest; fi"
+    "test": "set -e; for f in test-*.ts $(find scripts extensions presets -name 'selftest-*.ts' | sort); do echo \"==> $f\"; bun \"$f\"; done; s=extensions/autopilot/scripts/ts/sim-destination.ts; if [ -f \"$s\" ]; then echo \"==> $s --selftest\"; bun \"$s\" --selftest; fi; p=extensions/autopilot/scripts/ts/preflight-issues.ts; echo \"==> $p --selftest\"; bun \"$p\" --selftest"
   },
   "devDependencies": {
     "@types/bun": "^1.4.2",

@@ -73,7 +73,10 @@ the `sh:` key Spec Kit selects by name with a `python3 scripts/py/<name>.py` val
 `check-cli-usage.py` fails on any reference to a `scripts/bash/*.sh` of ours, and on any
 reference to a `scripts/ts/*.ts` of ours or a `bun` invocation; core Spec Kit's own
 `scripts/bash/` stays allowed. Python 3.11+ is therefore required wherever these
-items run — `install.py` refuses to start without `python3` >= 3.11. Modules imported by
+items run — `install.py` refuses to start without `python3` >= 3.11, and every script a
+command file runs opens with a guard that exits 2 (a SessionStart hook: 0) under an older
+`python3` — macOS's `/usr/bin/python3` is 3.9, and a crash there exits 1, which several
+gates read as a verdict. `check-script-paths.py` fails a script without it. Modules imported by
 other scripts are snake_case (`git_common.py`, `scope_common.py`, `manifest.py`,
 `autopilot_schedule.py`, `merge_gate.py`) so `import` can name them; CLI entry points
 keep their kebab-case names.
@@ -381,6 +384,10 @@ on first run in a project that still tracks it, so the migration is automatic.
   open review or delta finding, no unfinished rebase). A refused `gh pr merge` goes
   back to draft, never `--admin`. `selftest-merge-gate.py` is the check.
   Plus `/speckit-autopilot-schedule` to put `.run` on a recurring launchd timer (default every 2h, configurable; opt-in, macOS-only)
+  A job outlives the runner it names: its plist pins an absolute script path, so a port
+  (`scripts/bash/*.sh`, then bun `scripts/ts/*.ts`) left jobs running a deleted file.
+  `scripts/py/post-install.py` re-runs `install` with the job's own interval whenever an
+  existing plist does not name this install's `autopilot-run.py`; no job, no change.
   Scheduled passes use the Claude CLI's OAuth login, which lapses silently (issue
   #142): `install`, `status` and each `autopilot-run.py` log header read `claude auth
   status --json` (`loginExpiresAt`, `loggedIn`) and warn when it is under 14 days

@@ -4,6 +4,9 @@ run merge its own PR? (issue #128)
 
 Usage: merge-gate.py <issue-number> <pr-number> [--ready-at <ISO-8601 UTC>]
 Prints one line. Exit 0 `MERGE: ok`; 1 `DRAFT: <reason>`; 2 `UNKNOWN: <reason>`."""
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import os
 import sys
 

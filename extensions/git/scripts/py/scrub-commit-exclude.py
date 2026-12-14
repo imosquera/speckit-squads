@@ -12,6 +12,9 @@ Usage: scrub-commit-exclude.py [--repo <dir>] [--require-clean] [--quiet]
 Exit: 0 scrubbed or nothing to do (also when git is unavailable),
       2 --require-clean and dirt remains outside the excluded paths, 1 usage.
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import os
 import re

@@ -9,6 +9,9 @@ its graph, which must then stay visible.
 Usage: unexclude-graph.py <info-exclude-path>
 Prints one line when it removed the stanza; silent when there was none.
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import re
 import sys

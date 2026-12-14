@@ -8,6 +8,9 @@
 #   ids: comma/space separated, each `T001` or a range `T001..T011` (every task in
 #   the file numbered within it; both ends must exist).
 # Exit 0 ticked (prints the count), 1 unknown id (nothing written), 2 usage/IO error.
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import errno
 import os
 import re

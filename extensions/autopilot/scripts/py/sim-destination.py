@@ -16,6 +16,9 @@ the project's own test entry point in the cwd (package.json `test`, a script it
 names, the Makefile `test` recipe) already pins `-destination`: run that as is,
 since appending $DEST gives xcodebuild two destinations (issue #139).
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import functools
 import json
 import os

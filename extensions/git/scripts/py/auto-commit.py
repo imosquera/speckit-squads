@@ -10,6 +10,9 @@ is held out the same way, whether or not the project's .gitignore covers it.
 
 Usage: auto-commit.py <event_name>     e.g. auto-commit.py after_specify
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import os
 import re

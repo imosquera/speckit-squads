@@ -11,6 +11,9 @@ symlinks. `check-target-repo.py` then asks git which repo that directory is in.
 This is the inline Python `check-target-repo.sh` once ran (`expanduser` →
 `abspath` → walk up while missing → `realpath`), restored as a script.
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import os
 import sys
 

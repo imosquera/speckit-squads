@@ -6,6 +6,9 @@ repo ships is `scripts/py/*.py` run with python3; any reference to a
 `bun "$VAR"`, fails.
 Core Spec Kit's own flat `scripts/bash/` (CORE_BASH) is upstream and allowed.
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import glob
 import os
 import re
@@ -112,6 +115,10 @@ for cf in cmd_files:
                         f"{'extension.yml' if kind == 'extensions' else 'preset.yml'} "
                         f"(add it under provides.scripts)"
                     )
+                elif rel.endswith(".py") and "sys.version_info < (3, 11)" not in read(os.path.join(kind, oid, rel)):
+                    # A python3 older than 3.11 (macOS ships 3.9) must refuse, not crash
+                    # with an exit code its caller reads as a verdict.
+                    problems.append(f"{cf}:{lineno}: {kind}/{oid}/{rel} has no Python 3.11 guard — copy the one in scripts/jev.py")
             elif tree and tail and "/" in tail:
                 # Core tree: flat by construction. A subdirectory here is the
                 # `.specify/scripts/bash/<extension-id>/` mistake.

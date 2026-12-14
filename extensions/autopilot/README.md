@@ -363,9 +363,10 @@ yourself:
 }
 ```
 
-(Adjust the path if your install location differs; with `--dev` installs the
-extension resolves back to this repo's source tree, so you can also point at
-`/path/to/speckit-squads/extensions/autopilot/hooks/session-title.py` directly.)
+(Adjust the path if your install location differs. `--dev` copies the extension,
+so the hook runs the installed copy; refresh it with `./install.py --force`. A hook
+registered before the Python port names `hooks/session-title.ts` — change it to the
+line above.)
 
 ### What it does
 

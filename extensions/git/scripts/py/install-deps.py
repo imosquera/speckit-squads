@@ -19,6 +19,9 @@ tool is named and skipped.
 
 Usage: install-deps.py <worktree-path>     Env: SPECKIT_SKIP_INSTALL=1 skips entirely
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import os
 import posixpath

@@ -13,6 +13,9 @@
 #   label-issue.py <issue-number> --show      print current triage labels, one per line
 # No label flags and no --show is a no-op exit 0.
 # Exit codes: 0 ok (or nothing to do), 1 usage/`gh` error.
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import re
 import shutil

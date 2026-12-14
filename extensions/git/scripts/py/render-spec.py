@@ -8,6 +8,9 @@
 #
 # Usage: render-spec.py <spec-path> [<omit-heading>]...
 # Exit codes: 0 rendered to stdout, 1 spec unreadable or not valid UTF-8.
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import errno
 import re

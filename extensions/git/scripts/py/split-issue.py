@@ -14,6 +14,9 @@
 # Idempotent: the parent's sentinel block is the registry of children; a re-run
 # edits them instead of opening a second set. Child titles are never edited.
 # Exit codes: 0 ok (including "already split, updated in place"), 1 usage/gh error.
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import atexit
 import os

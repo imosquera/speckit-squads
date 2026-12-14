@@ -32,6 +32,9 @@
 # The API key comes from TYPESAFE_API_KEY, else the user's key file
 # ($XDG_CONFIG_HOME/typesafe/key, then ~/.typesafe_key): Jev is on wherever that
 # file exists. The key is never printed, logged, or accepted as an argument.
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import errno
 import importlib.util

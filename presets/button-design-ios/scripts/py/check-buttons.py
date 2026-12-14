@@ -38,6 +38,9 @@
 # Usage: check-buttons.py spec <spec.md>
 #        check-buttons.py plan <feature-dir>
 # Exit:  0 pass   1 rule violation (stderr says which)   2 bad usage
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import errno
 import os

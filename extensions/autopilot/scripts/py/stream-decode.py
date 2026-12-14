@@ -26,6 +26,9 @@ Two properties the log depends on, both of which read straight off the stream:
     `system/task_started` gives us `subagent_type`/`description` for that same id,
     so lines read `[review-tests]` rather than `[sub:a1b2c3]`.
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import json
 import re
 import sys

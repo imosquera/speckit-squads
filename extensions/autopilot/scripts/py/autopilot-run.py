@@ -7,6 +7,9 @@ to the per-repo log the plist points at.
   * Keeps the RAW stream-json beside the decoded log (<slug>.raw.jsonl) so a
     pass can be re-decoded later without re-running it.
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import atexit
 import hashlib
 import os

@@ -135,6 +135,9 @@ Plus, after the verdict line, zero or more machine-readable follow-ups:
         touched just now, no open PR
   STALE: 082-fix-thing — commit abc1234, clean, last commit 3d ago, no open PR
 """
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import codecs
 import io
 import json

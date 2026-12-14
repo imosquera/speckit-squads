@@ -7,6 +7,9 @@
 #
 # Usage: check-scope-sections.py <spec.md>
 # Exit:  0 both populated   1 a section missing or empty   2 bad usage
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import os
 import pathlib

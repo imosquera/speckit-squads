@@ -14,6 +14,9 @@
 #   score<TAB>number<TAB>state<TAB>labels<TAB>updated<TAB>title<TAB>url
 # Summary on stderr. No candidates = no rows, exit 0.
 # Exit codes: 0 scan ran, 1 usage/`gh` error.
+import sys
+if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
+    sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 
 import math
 import os

@@ -30,6 +30,9 @@ provides:
     - name: selftest-login-expiry
       file: scripts/py/selftest-login-expiry.py
       executable: true
+    - name: post-install
+      file: scripts/py/post-install.py
+      executable: true
     - name: autopilot-schedule
       file: scripts/py/autopilot-schedule.py
       executable: true

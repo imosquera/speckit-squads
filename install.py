@@ -26,7 +26,7 @@ REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 # No __pycache__/ beside manifest.py (a consumer commits .specify/).
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO_DIR, "scripts"))
-from manifest import KINDS, manifests, plan_python, preset_priority, select_presets  # noqa: E402
+from manifest import KINDS, manifests, plan_python, preset_priority, select_presets, yaml_target  # noqa: E402
 
 sys.path.insert(0, os.path.join(REPO_DIR, "extensions/autopilot/scripts/py"))
 from install_stamp import STAMP, node_homedir, parse_stamp, stamp_text, tildify, update_stamp  # noqa: E402
@@ -308,6 +308,22 @@ def runs(py, code):
     except OSError:
         return False  # not on PATH
 
+
+# So install it, into the user site: Homebrew and other PEP 668 Pythons refuse a plain
+# install, and --user never touches the distribution's own site-packages. A pip too old
+# for --break-system-packages gets a second try without it.
+if not plan_python(os.environ, runs):
+    yaml_py = yaml_target(os.environ, runs)
+    if yaml_py:
+        print(f"\n==> PyYAML missing for {yaml_py}: installing (pip install --user pyyaml)")
+
+        def pip(extra):
+            try:
+                return subprocess.run([yaml_py, "-m", "pip", "install", "--user", "--quiet", *extra, "pyyaml"]).returncode == 0
+            except OSError:
+                return False  # no pip: the warning below names the fix
+
+        pip(["--break-system-packages"]) or pip([])
 
 if not plan_python(os.environ, runs):
     print(

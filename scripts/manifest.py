@@ -135,3 +135,17 @@ def plan_python(env, runs):
         return override
     py = next((p for p in ("python3", "python") if v3(p)), None)
     return py if py and runs(py, "import yaml") else None
+
+
+def yaml_target(env, runs):
+    """Where to install PyYAML when plan_python() is None: a Python 3 override (the one
+    the user asked core to use), else the python3/python core falls back to; None when
+    there is none."""
+
+    def v3(p):
+        return runs(p, "import sys; raise SystemExit(sys.version_info.major != 3)")
+
+    override = env.get("SPECKIT_PYTHON_EXECUTABLE") or env.get("SPECKIT_PYTHON")
+    if override and v3(override):
+        return override
+    return next((p for p in ("python3", "python") if v3(p)), None)

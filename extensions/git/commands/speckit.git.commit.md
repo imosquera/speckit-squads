@@ -21,7 +21,7 @@ This command is invoked as a hook after (or before) core commands. It:
 
 Determine the event name from the hook that triggered this command, then run the script:
 
-- **Bash**: `bun .specify/extensions/git/scripts/ts/auto-commit.ts <event_name>`
+- **Bash**: `python3 .specify/extensions/git/scripts/py/auto-commit.py <event_name>`
 
 Replace `<event_name>` with the actual hook event (e.g., `after_specify`, `before_plan`, `after_implement`).
 

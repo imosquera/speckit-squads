@@ -48,13 +48,13 @@ Two sections become mandatory in `spec.md`:
 **Scope justification:** <only when the change is inherently wide>
 ```
 
-`check-scope-sections.ts` asserts after the core flow that both headings exist
+`check-scope-sections.py` asserts after the core flow that both headings exist
 and are populated. `None.` is an accepted answer for either — a spec with no
 corrections should say so, not invent one.
 
 ### `speckit.plan` — the contract
 
-`## Scope discipline` is binding on the plan. `check-plan-scope.ts` parses the
+`## Scope discipline` is binding on the plan. `check-plan-scope.py` parses the
 `MUST NOT touch:` list out of `spec.md` and scans `plan.md`, `tasks.md`, and any
 `quickstart.md` / `research.md` for work in those paths, failing with `file:line`
 for each hit.
@@ -65,7 +65,7 @@ It reads the **artifacts, not the diff**, because at plan time there is no diff
 ## Wrapped bullets are one bullet
 
 Both checkers parse **folded logical lines**, not physical ones:
-`scope-common.ts`'s `logicalLines()` joins a wrapped line onto the bullet or
+`scope_common.py`'s `logical_lines()` joins a wrapped line onto the bullet or
 `**marker:**` line it continues, and a blank line — or any line that opens
 something of its own — closes the block. The reported line number is the line
 the block *started* on, so a violation still points at the bullet rather than at
@@ -159,7 +159,7 @@ path is used — so a forgotten backtick degrades to a check, not to silence.
 ## Tests
 
 ```bash
-bun presets/diff-minimal/scripts/ts/selftest-diff-minimal.ts
+python3 presets/diff-minimal/scripts/py/selftest-diff-minimal.py
 ```
 
 Self-contained, no framework. Both scripts are read-only, so every case asserts

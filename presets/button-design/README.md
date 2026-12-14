@@ -8,8 +8,8 @@ installs both, and each layer writes and checks only its own sections (see
 
 | Layer | Adds | Checked by |
 |---|---|---|
-| `speckit.specify` wrap | `## Actions & Buttons`: a table of every action per screen (label, button vs link, primary/secondary/tertiary, destructive safeguard), or `None — no user-facing web UI.` | `check-buttons.ts spec <spec.md>` |
-| `speckit.plan` wrap | `## Button System`: the component to reuse, color roles, states and contrast, touch targets, placement | `check-buttons.ts plan <feature-dir>` |
+| `speckit.specify` wrap | `## Actions & Buttons`: a table of every action per screen (label, button vs link, primary/secondary/tertiary, destructive safeguard), or `None — no user-facing web UI.` | `check-buttons.py spec <spec.md>` |
+| `speckit.plan` wrap | `## Button System`: the component to reuse, color roles, states and contrast, touch targets, placement | `check-buttons.py plan <feature-dir>` |
 
 ## What is enforced vs. prompted
 
@@ -37,7 +37,7 @@ Both layers are `strategy: wrap` at the default priority, so they stack with
 order. `spec-minimal`'s stripper never touches
 either section.
 
-With `button-design-ios` also installed (`./install.ts --ts --ios`), the iOS
+With `button-design-ios` also installed (`./install.py --ts --ios`), the iOS
 layer owns `## iOS Actions & Buttons` / `## iOS Button System` and this one
 owns `## Actions & Buttons` / `## Button System`. Headings match exactly, so
 neither checker reads the other's section. A feature whose UI is only on the
@@ -47,5 +47,5 @@ same hierarchy as the table.
 ## Test
 
 ```bash
-bun presets/button-design/scripts/ts/selftest-button-design.ts
+python3 presets/button-design/scripts/py/selftest-button-design.py
 ```

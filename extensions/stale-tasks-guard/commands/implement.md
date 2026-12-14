@@ -16,12 +16,12 @@ of this section.
 1. **Resolve the script path and run it:**
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   SCRIPT="$PROJECT_DIR/.specify/extensions/stale-tasks-guard/scripts/ts/stale-tasks-guard.ts"
-   if [ -f "$SCRIPT" ] && ! command -v bun >/dev/null 2>&1; then
-     echo "stale-tasks-guard: bun is not on PATH — the guard cannot run; install bun (https://bun.sh) or pass --force" >&2
+   SCRIPT="$PROJECT_DIR/.specify/extensions/stale-tasks-guard/scripts/py/stale-tasks-guard.py"
+   if [ -f "$SCRIPT" ] && ! command -v python3 >/dev/null 2>&1; then
+     echo "stale-tasks-guard: python3 is not on PATH — the guard cannot run; install Python 3.11+ or pass --force" >&2
      STATUS=2
    elif [ -f "$SCRIPT" ]; then
-     bun "$SCRIPT"
+     python3 "$SCRIPT"
      STATUS=$?
    else
      echo "stale-tasks-guard script not found — skipping guard" >&2
@@ -37,8 +37,8 @@ of this section.
      steps. Halt immediately, print that banner, and do **not** invoke
      `/speckit-implement`'s body. No implementation code is written until the operator
      reconciles tasks (`/speckit-tasks`) or opts in with `--force`.
-   - `2` — `bun` is not installed, so the guard could not run. This is **not** a pass:
-     halt, print the stderr message, and tell the operator to install bun or re-run
+   - `2` — `python3` is not installed, so the guard could not run. This is **not** a pass:
+     halt, print the stderr message, and tell the operator to install Python 3.11+ or re-run
      with `--force`.
 
 The script resolves the feature directory the same way core Spec Kit does (`common.sh`'s
@@ -50,7 +50,7 @@ would be defeated by `git checkout`/clone resetting both files' mtimes to checko
 in a fresh worktree.
 
 **Jev assist (wording-only edits).** Before reporting stale, the script hands the
-`spec.md` diff since `tasks.md`'s last commit to its sibling `jev.ts` (`spec-change`).
+`spec.md` diff since `tasks.md`'s last commit to its sibling `jev.py` (`spec-change`).
 When Jev is confident the diff only changes wording, the script exits `0` with a
 `stale-tasks-guard: ... only in wording — proceeding (jev ...)` line on stderr — record
 that line in your report and proceed. Any other answer, a dirty or uncommitted `tasks.md`,

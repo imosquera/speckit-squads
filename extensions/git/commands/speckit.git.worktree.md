@@ -55,7 +55,7 @@ If the user selects **No**, continue without changing directories.
 
 ## Execution
 
-- **Bash**: `bun .specify/extensions/git/scripts/ts/worktree-add.ts [--path <absolute-path>] [--parent <absolute-path>] <branch> [<start-point>]`
+- **Bash**: `python3 .specify/extensions/git/scripts/py/worktree-add.py [--path <absolute-path>] [--parent <absolute-path>] <branch> [<start-point>]`
 
 ## Graceful Degradation
 

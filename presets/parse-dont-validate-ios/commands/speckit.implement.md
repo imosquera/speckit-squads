@@ -73,7 +73,7 @@ scan of the Swift (`.swift`) changed during this run.
 
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   bun "$PROJECT_DIR/.specify/presets/parse-dont-validate-ios/scripts/ts/parse_dont_validate.ts" checklist
+   python3 "$PROJECT_DIR/.specify/presets/parse-dont-validate-ios/scripts/py/parse_dont_validate.py" checklist
    ```
 
    | Rule | Flags | Where |
@@ -96,7 +96,7 @@ scan of the Swift (`.swift`) changed during this run.
 
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   bun "$PROJECT_DIR/.specify/presets/parse-dont-validate-ios/scripts/ts/parse_dont_validate.ts" scan --new-only
+   python3 "$PROJECT_DIR/.specify/presets/parse-dont-validate-ios/scripts/py/parse_dont_validate.py" scan --new-only
    ```
 
    With no paths the script inspects the git change set — working-tree changes
@@ -122,9 +122,9 @@ scan of the Swift (`.swift`) changed during this run.
    outside any git worktree); exit `4` is an empty *input* — the change set
    holds no Swift. Read the message and fix the call.
 
-   The scanner is a TypeScript script run by `bun`; it needs no Swift
-   toolchain and no Xcode. If the shell reports `bun: command not found` (exit
-   `127`) the gate never ran — install bun (https://bun.sh) and re-run, never
+   The scanner is a Python 3.11+ script run by `python3`; it needs no Swift
+   toolchain and no Xcode. If the shell reports `python3: command not found` (exit
+   `127`) the gate never ran — install Python 3.11+ and re-run, never
    report it as a pass. It is a lexer, not a Swift parser: it blanks comments
    and string literals (keeping `\(...)` interpolations) before matching, so a
    pattern inside a comment or string is never a finding. If it exits `3` on a
@@ -155,7 +155,7 @@ the call and re-run.
 
 ## Failure Policy
 
-- A non-zero exit from `parse_dont_validate.ts scan --new-only` is a hard stop on
+- A non-zero exit from `parse_dont_validate.py scan --new-only` is a hard stop on
   reporting completion, with the single verified exit-`4` exception above. Exit
   `1` means findings: fix the flagged code or add a boundary waiver, then
   re-scan. Exits `2`/`3` mean the gate never ran — fix the invocation or the

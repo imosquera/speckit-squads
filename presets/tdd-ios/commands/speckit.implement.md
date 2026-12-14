@@ -129,11 +129,11 @@ the core flow dispatches (see *Subagents* below):
 >
 > ```bash
 > PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-> JEV="$PROJECT_DIR/.specify/presets/tdd-ios/scripts/ts/jev.ts"
-> bun "$JEV" red-reason --scenario "<scenario line>" --test <test file> --output <suite output file>
-> bun "$JEV" baseline   --failure <this test's failure output file> --baseline <baseline run output file>
-> bun "$JEV" covers     --scenario "<scenario line>" --test <test file>
-> bun "$JEV" exempt     --path <file> --diff <file holding its diff>
+> JEV="$PROJECT_DIR/.specify/presets/tdd-ios/scripts/py/jev.py"
+> python3 "$JEV" red-reason --scenario "<scenario line>" --test <test file> --output <suite output file>
+> python3 "$JEV" baseline   --failure <this test's failure output file> --baseline <baseline run output file>
+> python3 "$JEV" covers     --scenario "<scenario line>" --test <test file>
+> python3 "$JEV" exempt     --path <file> --diff <file holding its diff>
 > ```
 >
 > Save the suite output to a file first; `-` reads one argument from stdin.
@@ -163,7 +163,7 @@ the core flow dispatches (see *Subagents* below):
 > `red-reason` runs in **shadow mode** until `SPECKIT_JEV_AUTOMATE=red-reason`
 > (or the legacy `TDD_JEV_AUTOMATE_RED=1`) is set: it logs its answer but
 > always exits 3, so you still make the Red call. Set the variable only after
-> `bun "$JEV" measure --case red-reason --records <file.jsonl>` has been run
+> `python3 "$JEV" measure --case red-reason --records <file.jsonl>` has been run
 > over past Red records and its agreement rate and confident share justify
 > it. Each record line holds every argument's *content* (not a path) keyed by
 > flag name, plus the right verdict as `label`:
@@ -202,7 +202,7 @@ per-scenario record has not shown Red, and its task is not done.
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-bun "$PROJECT_DIR/.specify/presets/tdd-ios/scripts/ts/check-tests-accompany.ts"
+python3 "$PROJECT_DIR/.specify/presets/tdd-ios/scripts/py/check-tests-accompany.py"
 ```
 
 Run it from the feature worktree; it resolves its own root and base
@@ -229,4 +229,4 @@ On success, include:
 - Exempt files, each with its reason and its Jev `exempt` record.
 - **Flagged scenario records**: every pair Jev `covers` flagged, or `none`.
 - Whether Jev was used, and if not, why (the `reason` of the first fallback).
-- The `check-tests-accompany.ts` result.
+- The `check-tests-accompany.py` result.

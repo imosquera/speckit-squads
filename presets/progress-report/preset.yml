@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "progress-report"
   name: "Progress Report"
-  version: "1.1.0"
+  version: "1.2.0"
   description: "Wraps the five SpecKit cycle commands (specify, plan, tasks, implement, review) to maintain a live branch-status card per branch in an agent-os dashboard repo (default ~/Code/agent-os, configurable via AGENT_OS_DASHBOARD). Each phase transition rewrites <dashboard>/branches/<branch-slug>.md with per-phase status (done|active|pending|blocked) and review substeps, bumping the timestamp. Skips gracefully when the dashboard isn't present. Works whether autopilot or a human drives the cycle, since it wraps the commands both invoke."
   author: "imosquera"
   repository: "https://github.com/imosquera/speckit-squads"
@@ -15,13 +15,13 @@ requires:
 provides:
   scripts:
     - name: "progress-report"
-      file: "scripts/ts/progress_report.ts"
+      file: "scripts/py/progress_report.py"
       executable: true
-      description: "Deterministic writer for the dashboard branch-status card. Rewrites the whole file on every phase transition, enforces the status vocabulary + ordering rule, tracks review substeps (which also take `skipped`, for a pass that never ran), and bumps `updated`. TypeScript run by bun (bun/node built-ins only); graceful no-op when the dashboard path is absent; an unknown phase/substep or substep status is a hard exit 1."
+      description: "Deterministic writer for the dashboard branch-status card. Rewrites the whole file on every phase transition, enforces the status vocabulary + ordering rule, tracks review substeps (which also take `skipped`, for a pass that never ran), and bumps `updated`. Python 3.11+, standard library only; graceful no-op when the dashboard path is absent; an unknown phase/substep or substep status is a hard exit 1."
     - name: "selftest-progress-report"
-      file: "scripts/ts/selftest-progress-report.ts"
+      file: "scripts/py/selftest-progress-report.py"
       executable: true
-      description: "Self-contained check for progress_report.ts: every phase/substep transition, the unknown-substep/phase hard exits, legacy .md migration and the line-reader fallback, against a temp AGENT_OS_DASHBOARD and HOME. Run: bun scripts/ts/selftest-progress-report.ts"
+      description: "Self-contained check for progress_report.py: every phase/substep transition, the unknown-substep/phase hard exits, legacy .md migration and the line-reader fallback, against a temp AGENT_OS_DASHBOARD and HOME. Run: python3 scripts/py/selftest-progress-report.py"
 
   templates:
     - type: "command"

@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "button-design"
   name: "Button Design"
-  version: "1.2.0"
+  version: "1.3.0"
   description: "Holds every feature touching web/browser UI to established button-design rules (native iOS screens are button-design-ios's; the two coexist, each with its own sections). The /speckit-specify layer requires an `## Actions & Buttons` table — one primary per screen, buttons vs links, specific 1–3 word labels, a safeguard on every destructive action; the /speckit-plan layer requires a `## Button System` section — component reuse, color roles, states and contrast, 44×44 touch targets, placement. Both are checked deterministically. See presets/button-design/README.md."
   author: "imosquera"
   repository: "https://github.com/imosquera/speckit-squads"
@@ -15,13 +15,13 @@ requires:
 provides:
   scripts:
     - name: "check-buttons"
-      file: "scripts/ts/check-buttons.ts"
+      file: "scripts/py/check-buttons.py"
       executable: true
     - name: "selftest-button-design"
-      file: "scripts/ts/selftest-button-design.ts"
+      file: "scripts/py/selftest-button-design.py"
       executable: true
     - name: "jev"
-      file: "scripts/ts/jev.ts"
+      file: "scripts/py/jev.py"
       executable: true
 
   templates:

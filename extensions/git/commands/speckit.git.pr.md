@@ -59,7 +59,7 @@ If a command that is supposed to run is unavailable or fails, stop and return an
 5. If the branch isn't yet on `origin`, push it (`git push -u origin <branch>`). If it was already pushed and a squash happened, force-push with `--force-with-lease`.
 6. If a PR already exists for the branch, print its URL and exit. In `--draft` mode, if that existing PR is *not* a draft, also print a warning naming `gh pr ready <url> --undo` — the script does not change the draft state of a PR it did not create. `--title`/`--body-file` are applied to it with `gh pr edit`; without them its title and body are left alone.
 7. Otherwise, run `gh pr create --base <base> --head <branch> --title <derived or --title> --body <derived or --body-file>`, adding `--draft` in draft mode. The draft flag is passed to `gh pr create` directly — never create a mergeable PR and convert it afterwards with `gh pr ready --undo`.
-8. Copy the source issue's labels onto the PR with `gh pr edit --add-label` (also on the already-exists path in step 6, so a re-run backfills them). Skipped when there is no `source_issue` or `pr_copy_labels: false`. Never `gh pr create --label`: `gh` rejects the whole create call if any label is unknown to the repo, which would lose the PR over a cosmetic failure — applied afterwards it degrades to a warning, matching `label-issue.ts`'s rule that label failures are warnings, never errors. `autopilot:*` is always filtered out; those labels are picker run-state (`claimed`/`blocked`), not a description of the change, and `autopilot:blocked` on a PR that exists because the work got done would be a lie.
+8. Copy the source issue's labels onto the PR with `gh pr edit --add-label` (also on the already-exists path in step 6, so a re-run backfills them). Skipped when there is no `source_issue` or `pr_copy_labels: false`. Never `gh pr create --label`: `gh` rejects the whole create call if any label is unknown to the repo, which would lose the PR over a cosmetic failure — applied afterwards it degrades to a warning, matching `label-issue.py`'s rule that label failures are warnings, never errors. `autopilot:*` is always filtered out; those labels are picker run-state (`claimed`/`blocked`), not a description of the change, and `autopilot:blocked` on a PR that exists because the work got done would be a lie.
 
 ## Agent session footer
 
@@ -80,7 +80,7 @@ Every value is read from the environment or from `git config` by the script. **D
 
 Run the script:
 
-- **Bash**: `bun .specify/extensions/git/scripts/ts/create-pr.ts [base_branch] [--draft] [--title <t>] [--body-file <path>]`
+- **Bash**: `python3 .specify/extensions/git/scripts/py/create-pr.py [base_branch] [--draft] [--title <t>] [--body-file <path>]`
 
 Default `base_branch` is `main`. Pass an alternative as the first argument if needed.
 `--draft` may appear in either position. The script owns the draft flag on
@@ -92,7 +92,7 @@ contract, since the script never invokes that command itself.
 When a PR has fallen behind and the task is "merge in `main` and repush", ask
 first whether the base has already shipped the PR's work on its own:
 
-- **Bash**: `bun .specify/extensions/git/scripts/ts/pr-supersede-check.ts <pr-number | branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--no-fetch] [--json]` — exit 0 `CLEAR`, 1 `SUPERSEDED`, 2 `UNKNOWN`
+- **Bash**: `python3 .specify/extensions/git/scripts/py/pr-supersede-check.py <pr-number | branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--no-fetch] [--json]` — exit 0 `CLEAR`, 1 `SUPERSEDED`, 2 `UNKNOWN`
 
 It is read-only and needs no worktree and no dependency install, so run it
 **before** creating either. `SUPERSEDED` means the base has commits since the

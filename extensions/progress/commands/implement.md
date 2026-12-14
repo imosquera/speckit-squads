@@ -15,13 +15,13 @@ already no-ops when the dashboard repo is absent, so a present writer is safe to
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/ts/progress_report.ts"
+REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/py/progress_report.py"
 if [ ! -f "$REPORT" ]; then
-  echo "progress-report preset not installed (or installed before the bun port — refresh with ./install.ts --force) — skipping dashboard update (not an error)"
-elif ! command -v bun >/dev/null; then
-  echo "WARNING: progress-report is installed but bun is not on PATH — the dashboard card was NOT updated. Install bun (https://bun.sh)." >&2
+  echo "progress-report preset not installed (or installed before the Python port — refresh with ./install.py --force) — skipping dashboard update (not an error)"
+elif ! command -v python3 >/dev/null; then
+  echo "WARNING: progress-report is installed but python3 is not on PATH — the dashboard card was NOT updated. Install Python 3.11+." >&2
 else
-  bun "$REPORT" enter implement
+  python3 "$REPORT" enter implement
 fi
 ```
 

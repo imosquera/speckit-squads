@@ -25,7 +25,7 @@ This layer covers **web / browser screens only**. Native iOS screens belong to
 
   ```bash
   PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-  bun "$PROJECT_DIR/.specify/presets/button-design/scripts/ts/jev.ts" applies-ui --spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
+  python3 "$PROJECT_DIR/.specify/presets/button-design/scripts/py/jev.py" applies-ui --spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
   ```
 
   Exit 0 with `decision: "applies"` → write `## Button System` below from the
@@ -78,7 +78,7 @@ After the entire core flow above has completed, and before reporting success:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-bun "$PROJECT_DIR/.specify/presets/button-design/scripts/ts/check-buttons.ts" plan "$SPECIFY_FEATURE_DIRECTORY"
+python3 "$PROJECT_DIR/.specify/presets/button-design/scripts/py/check-buttons.py" plan "$SPECIFY_FEATURE_DIRECTORY"
 ```
 
 The check is read-only. Handle the exit code:

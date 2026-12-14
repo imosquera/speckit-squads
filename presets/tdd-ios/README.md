@@ -40,7 +40,7 @@ Tests target the project's own code, not the libraries it calls.
 ## Gates
 
 - A full suite run after the core flow. It must be green.
-- `scripts/ts/check-tests-accompany.ts`: exit 1 when production source
+- `scripts/py/check-tests-accompany.py`: exit 1 when production source
   changed since the merge-base with no test file changed, 2 when it cannot run,
   4 on an empty change set. It only checks that tests came with the change.
   - **Tests**: anything under SPM's `Tests/`, an Xcode `<Target>Tests/` or
@@ -58,8 +58,8 @@ Tests target the project's own code, not the libraries it calls.
 
 ## Jev assist (optional)
 
-`scripts/ts/jev.ts` (the shared helper, a byte-identical copy of the repo's
-`scripts/jev.ts`) answers the cycle's four bounded judgment calls with Jev, TypeSafe's System One model, through `@typesafe-ai/sdk` (issue #116):
+`scripts/py/jev.py` (the shared helper, a byte-identical copy of the repo's
+`scripts/jev.py`) answers the cycle's four bounded judgment calls with Jev, TypeSafe's System One model, through the `typesafe-sdk` Python package (issue #116):
 
 | Command | Question | Decides when |
 |---|---|---|
@@ -76,20 +76,20 @@ and confidence go into the per-scenario record.
 `red-reason` stays in shadow mode (logs, never decides) until
 `SPECKIT_JEV_AUTOMATE=red-reason` (or the legacy `TDD_JEV_AUTOMATE_RED=1`).
 Turn it on only after
-`bun jev.ts measure --case red-reason --records past-reds.jsonl` reports a good
+`python3 jev.py measure --case red-reason --records past-reds.jsonl` reports a good
 agreement rate and confident share over past Red records. Each line holds every
 argument's content (not a path) keyed by flag name, plus the right verdict as
 `label`: `{scenario, test, output, label}`.
 
 The key is read from `TYPESAFE_API_KEY` by the SDK and nowhere else.
 The helper prefers a project's own copy of the SDK; otherwise it installs it
-with bun into `~/.cache/speckit-squads/jev` on first use, never into the
+with `uv pip install --target` (fallback pip) into `~/.cache/speckit-squads/jev` on first use, never into the
 project or `.specify/`, which consumers commit. There is no post-install step.
 
 ## Runtime
 
-Everything in this preset is TypeScript run by bun. Consumers need bun on
-`PATH`.
+Everything in this preset is Python 3.11+ run by `python3`, standard library
+only (the Jev SDK aside). Consumers need `python3` on `PATH`.
 
-`bun scripts/ts/selftest-tdd.ts` is the check for the gate. The Jev helper is
-checked by the repo's `scripts/selftest-jev.ts`.
+`python3 scripts/py/selftest-tdd.py` is the check for the gate. The Jev helper is
+checked by the repo's `scripts/selftest-jev.py`.

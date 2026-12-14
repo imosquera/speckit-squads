@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "library-research"
   name: "Library Research"
-  version: "1.2.0"
+  version: "1.3.0"
   description: "TypeScript/web half of the library-research pair (library-research-ios is the Swift half; both coexist in a mixed project). Wraps /speckit-plan so that, after the plan is written, the agent researches whether existing npm libraries can replace hand-rolled build-it-yourself surface area that the plan builds in TypeScript/JavaScript (web app, Node/Cloud Functions backend, scripts: auth, parsing, queues, retries, etc.) using live web search; Swift/iOS surface area is out of scope. Findings and a recommendation per unknown are written to this layer's own `## Library research — TypeScript/web` section of the shared research.md, never touching other sections; when a library is a clear win, only the TypeScript/web parts of plan.md are revised in place to reference it instead of a custom build. When the plan has no such surface area on this platform, writes only an N/A line in its own section and leaves plan.md alone. Chainable via {CORE_TEMPLATE} so it composes with other speckit.plan wrappers (e.g. parse-dont-validate, spec-minimal)."
   author: "imosquera"
   repository: "https://github.com/imosquera/speckit-squads"
@@ -15,7 +15,7 @@ requires:
 provides:
   scripts:
     - name: "jev"
-      file: "scripts/ts/jev.ts"
+      file: "scripts/py/jev.py"
       command: "speckit.plan"
       executable: true
 

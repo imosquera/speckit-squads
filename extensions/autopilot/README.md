@@ -38,8 +38,8 @@ An issue with **no** priority label ranks as `p2`, deliberately mid-pack rather 
 last: ranking it last would let an explicitly deprioritized `p3` chore outrank every
 untriaged bug in the backlog, inverting the point of the label.
 
-The vocabulary lives in `preflight-issues.ts` (`PRIORITY_RE`, `PRIORITY_WORDS`,
-`BUG_LABELS`) and is written by the git extension's `label-issue.ts`, which
+The vocabulary lives in `preflight-issues.py` (`PRIORITY_RE`, `PRIORITY_WORDS`,
+`BUG_LABELS`) and is written by the git extension's `label-issue.py`, which
 `/speckit-git-issue` calls after every spec sync — that command is what asks the
 human for a priority, or infers one when nobody is there to ask. An explicit
 `/speckit-autopilot-run <N>` skips ranking entirely: a typed issue number is
@@ -52,10 +52,10 @@ things and are cleaned up by different actors.
 
 | Label | Lifetime | Written by | Cleared by |
 |---|---|---|---|
-| `autopilot:claimed` | **transient** — one run | the skill body, once, at Step 1, via `claim-issue.ts` | the skill on every exit path; `autopilot-run.ts`'s exit handler as a safety net if the session dies ungracefully — only for an issue `claim-issue.ts` recorded as this run's claim, never one the run yielded on |
+| `autopilot:claimed` | **transient** — one run | the skill body, once, at Step 1, via `claim-issue.py` | the skill on every exit path; `autopilot-run.py`'s exit handler as a safety net if the session dies ungracefully — only for an issue `claim-issue.py` recorded as this run's claim, never one the run yielded on |
 | `autopilot:blocked` | **durable** — until the blocker is fixed | the skill body, on a hard non-recoverable stop | **a human**, deliberately |
 
-Both are in `preflight-issues.ts`'s `BLOCK` set, so a labelled issue is skipped by
+Both are in `preflight-issues.py`'s `BLOCK` set, so a labelled issue is skipped by
 the auto-pick and explicit-issue paths alike.
 
 `autopilot:blocked` exists because removing the claim on a hard stop restores the
@@ -69,7 +69,7 @@ marker line:
 AUTOPILOT-BLOCKED: fix target `~/.claude/skills/hindsight/hindsight.py` resolves outside any git repo
 ```
 
-`preflight-issues.ts`'s `blocked_reason()` reads that line back (newest matching
+`preflight-issues.py`'s `blocked_reason()` reads that line back (newest matching
 comment wins) so an explicit `/speckit-autopilot-run N` on a parked issue prints
 `SKIP: #N blocked — <reason>` instead of silently repeating the cycle. Nothing
 automatic ever removes `autopilot:blocked` — clearing it is the human signal that
@@ -81,29 +81,29 @@ text may go to a third-party API without a consent step. The run never asks in
 chat. If it already has a worktree, it commits its work on the feature branch first
 and leaves the branch alone: a leftover branch or worktree keeps the issue skipped as
 in progress even with the label gone. It then writes one reason line through
-`park-issue.ts`: the question, a recommendation, the options, and what to do. The
+`park-issue.py`: the question, a recommendation, the options, and what to do. The
 owner replies with an option, clears `autopilot:blocked`, and runs the
 `git worktree remove … && git branch -D …` command from that line. The run removes
 `autopilot:claimed` and exits. The next run reads the reply as a binding answer, or
-parks again if there is none (issue #144). Any launcher other than `autopilot-run.ts`
+parks again if there is none (issue #144). Any launcher other than `autopilot-run.py`
 must export `SPECKIT_AUTOPILOT_UNATTENDED=1` for this to apply.
 
 ## One run, one repository
 
 An autopilot run is bound to exactly one repo and one checkout, in both directions:
 
-- **Input** — `fetch-open-issues.ts` runs `gh issue list` with no `--repo`, so the
+- **Input** — `fetch-open-issues.py` runs `gh issue list` with no `--repo`, so the
   backlog comes from the checkout's own remote. Autopilot has never sourced work
   from another repository.
-- **Schedule** — `autopilot-schedule.ts` resolves the repo root via
+- **Schedule** — `autopilot-schedule.py` resolves the repo root via
   `git rev-parse --show-toplevel`, labels the launchd job
   `com.speckit.autopilot.<repo-slug>`, and bakes that root into the plist as the
   runner's argument. One plist per checkout; `--project DIR` lets several repos
   each hold their own timer without colliding.
-- **Output** — enforced by `check-target-repo.ts` (below). This is the half that
+- **Output** — enforced by `check-target-repo.py` (below). This is the half that
   used to be missing.
 
-### The output guard (`check-target-repo.ts`)
+### The output guard (`check-target-repo.py`)
 
 Nothing checked where the *fix* had to land. lead-drop#182 asked for a change to a
 file that resolved into a different repository; autopilot did the work and opened
@@ -121,7 +121,7 @@ backlog and then had to unwind it (issue #48). The guard is read-only and
 deterministic; the claim is a write other runs can see, so the cheap check goes
 first. The unclaimed window that widens is closed after the write instead of by
 ordering: `gh issue edit --add-label` is not a compare-and-swap, but adding a label
-that is already there emits no `labeled` timeline event, so `claim-issue.ts` — the
+that is already there emits no `labeled` timeline event, so `claim-issue.py` — the
 one writer of the claim, called by the skill instead of inline bash (issue #147) —
 compares the newest such event before and after its own edit and yields — leaving the label
 in place, since it is the other run's — when they match. Beneath that, the
@@ -129,7 +129,7 @@ single-flight lock still serializes this machine's ticks and Step 2.0's liveness
 re-check still closes the residual window.
 
 ```
-$ bun check-target-repo.ts hindsight.py README.md
+$ python3 check-target-repo.py hindsight.py README.md
 FOREIGN: hindsight.py → /Users/iam/Code/dotskills
 INSIDE: README.md → /Users/iam/Code/lead-drop
 BLOCKED: 1 of 2 target(s) not in /Users/iam/Code/lead-drop
@@ -145,7 +145,7 @@ BLOCKED: 1 of 2 target(s) not in /Users/iam/Code/lead-drop
 - `OUTSIDE` (no git repo at all) stays distinguishable from `FOREIGN` (a different
   repo), because they are different stop conditions with different advice.
 
-A non-zero exit is a *Durable* stop: park with `park-issue.ts`, naming the repo the
+A non-zero exit is a *Durable* stop: park with `park-issue.py`, naming the repo the
 fix belongs in. There is no claim to release — that is the point of running it here.
 A human moves the issue; autopilot does not guess.
 
@@ -153,12 +153,12 @@ In an iOS repo the output also carries a `KIND: …` line (see below) just befor
 verdict; a web repo's output is unchanged. The verdict is always the last line and
 alone decides the exit code.
 
-## Build and test gates: web vs. iOS (`--kind`, `sim-destination.ts`)
+## Build and test gates: web vs. iOS (`--kind`, `sim-destination.py`)
 
 Autopilot's gates build and test the project, unattended, so the skill resolves
 *how* once in its Preflight and reuses it for the whole run:
 
-- **`check-target-repo.ts --kind`** names the repo's iOS target:
+- **`check-target-repo.py --kind`** names the repo's iOS target:
   `KIND: workspace App.xcworkspace` › `KIND: project App.xcodeproj` ›
   `KIND: package Package.swift` (that preference order; shallowest first; bundles
   are not descended into, so the `project.xcworkspace` inside every `.xcodeproj`
@@ -167,7 +167,7 @@ Autopilot's gates build and test the project, unattended, so the skill resolves
   `project.yml` or Tuist `Project.swift` to generate from, and if there is none it
   treats the repo as **web / Node / Python** and keeps the typecheck / tests / lint
   gates. Everything below applies only to an iOS `KIND`.
-- **`sim-destination.ts`** prints an `xcodebuild -destination` —
+- **`sim-destination.py`** prints an `xcodebuild -destination` —
   `platform=iOS Simulator,id=<udid>` — from `xcrun simctl list devices available -j`:
   a booted iPhone if there is one, else an iPhone on the newest installed iOS runtime.
   `SPECKIT_AUTOPILOT_SIM_DESTINATION` overrides it verbatim. Exit 1 when no iOS
@@ -184,7 +184,7 @@ a lane, or one the constitution names) counts only if it drives `xcodebuild test
 then gets **exactly one** `-destination`: an entry point that pins its own runs as
 is (two leave `xcodebuild` with "No tests executed", issue #139), one that takes a
 destination (forwarded argv, a make variable, an env var) gets `$DEST` that way, and
-one that takes none falls back to the raw line. `sim-destination.ts` warns on stderr
+one that takes none falls back to the raw line. `sim-destination.py` warns on stderr
 when the cwd's `package.json` `test` script, a script it names, or the Makefile
 `test` recipe pins one; stdout stays the bare destination.
 **A scheduled run on an iOS repo needs full Xcode selected and at least one iOS
@@ -208,7 +208,7 @@ to act on and had to judge staleness by hand. Seven sessions over fifty days
 `liveness()` now reads the evidence and `classify()` turns it into a verdict:
 
 ```
-$ preflight-issues.ts --worktree-check 237
+$ preflight-issues.py --worktree-check 237
 STALE: 237-contacts — commit abc1234, clean, last commit 3d ago, 4/12 tasks done, no open PR
 ```
 
@@ -238,9 +238,9 @@ evidence, which is how a worktree *with* an open PR could be offered for deletio
 STALE changes the verdict on exactly one path — an **attended** explicit-issue run,
 where the operator typed the number and gets `RESUME:` and `CLEAN:` lines to choose
 between instead of a refusal. Auto-pick keeps the hard SKIP, and so does the
-explicit path under `SPECKIT_AUTOPILOT_UNATTENDED=1`, which `autopilot-run.ts`
+explicit path under `SPECKIT_AUTOPILOT_UNATTENDED=1`, which `autopilot-run.py`
 exports before launching the session: both arrive as the same
-`preflight-issues.ts <file> <N>` call, so the environment is the only seam between a
+`preflight-issues.py <file> <N>` call, so the environment is the only seam between a
 human and a scheduled tick. Autopilot still never resumes or deletes anything by
 itself.
 
@@ -258,7 +258,7 @@ fresh, and gets picked again. That is what cost three sessions on lead-drop#182.
 Note this never *sources* work from another repo — it reads issues from this repo
 only, and a finding can only ever cause a **skip**.
 
-`preflight-issues.ts <issues.json> [N] --cross-repo` closes that gap. It reads the
+`preflight-issues.py <issues.json> [N] --cross-repo` closes that gap. It reads the
 issue's own thread (body + comments — the same fetch `blocked_reason()` already
 pays for), pulls out every `github.com/<owner>/<repo>/pull/<n>` URL, and resolves
 each with `gh pr view --repo`:
@@ -286,24 +286,24 @@ SKIP: #182 delivered — https://github.com/imosquera/dotskills/pull/3 (merged)
 It is opt-in for cost — one `gh issue view` plus one `gh pr view` per linked PR —
 and on the auto-pick path it runs only against the issue about to be picked, the
 one position where the answer changes the outcome. Both callers (the skill's Step 1
-and `autopilot-run.ts`'s launch preflight) pass it.
+and `autopilot-run.py`'s launch preflight) pass it.
 
 The script itself never writes; it emits the finding as a machine-readable
 `DELIVERED: <n> <url> (<state>)` line after the verdict, and the caller parks the
-issue through the shared `park-issue.ts`. Parking is what makes the finding
+issue through the shared `park-issue.py`. Parking is what makes the finding
 durable — the label is in preflight's `BLOCK` set, so the next tick skips the issue
 outright instead of re-running the same GitHub lookups forever.
 
 **Both** callers park, and neither can delegate to the other:
 
-- `autopilot-run.ts` exits on a `SKIP:` verdict *before* launching the skill, so a
+- `autopilot-run.py` exits on a `SKIP:` verdict *before* launching the skill, so a
   delivered issue that leaves nothing else eligible would otherwise be rediscovered
   on every scheduled tick, with no durable state ever written.
 - A delivered issue does not stop preflight's scan, so a run can report `PICK:` for
   a later issue while still having found a delivered earlier one — which needs
   parking on the success path too.
 
-`park-issue.ts` is the single writer of the label and the `AUTOPILOT-BLOCKED:`
+`park-issue.py` is the single writer of the label and the `AUTOPILOT-BLOCKED:`
 sentinel (the hard-blocker stop path uses it as well), so the strings preflight
 greps for cannot drift between two hand-rolled copies. It no-ops on an issue that
 is already parked, so a re-park adds no duplicate comment.
@@ -311,7 +311,7 @@ is already parked, so a re-park adds no duplicate comment.
 Parking is not closing: a linked PR is strong evidence, not proof that it resolves
 the issue, and that call is a human's.
 
-## Building on another issue's work (`dep-on-remote.ts`)
+## Building on another issue's work (`dep-on-remote.py`)
 
 A `Blocked by: #N` line keeps an issue out of the pick until `#N` closes. A plan can
 still say to build on an open sibling's work, and that work may exist only in
@@ -325,7 +325,7 @@ force-push leaves the same duplicates behind. **A run goes on only once the
 dependency's work is merged into the base branch.**
 
 So at plan time (before implementing, on the fast and `tooling`/`p3` paths) the
-skill asks `dep-on-remote.ts <D>` where `#D`'s work is:
+skill asks `dep-on-remote.py <D>` where `#D`'s work is:
 
 ```
 MERGED: #125 PR #153 merged into main               exit 0  go on, after syncing with a fresh origin/<base>
@@ -357,7 +357,7 @@ Autopilot creates its worktree with `GIT_BRANCH_NAME` set, which makes
 linkage, and the fresh worktree may still carry an *inherited* `.specify/feature.json`
 from the base branch. Passing `--source-issue N` alongside `GIT_BRANCH_NAME` closes
 that gap in one call: the git extension writes the linkage itself, no second step
-(issue #44). `scripts/ts/bind-feature-issue.ts <issue> [worktree]` remains the
+(issue #44). `scripts/py/bind-feature-issue.py <issue> [worktree]` remains the
 explicit fallback — for a worktree made some other way, or an installed `git`
 extension too old to know `--source-issue`. It performs the same binding through the
 git extension's shared writer,
@@ -383,7 +383,7 @@ on hard blockers), and `commands/speckit.autopilot.schedule.md` for the schedule
 
 Each repo gets its own launchd agent
 (`~/Library/LaunchAgents/com.speckit.autopilot.<repo>.plist`) that runs
-`bun scripts/ts/autopilot-run.ts <repo>` on the interval (bun pinned by absolute
+`python3 scripts/py/autopilot-run.py <repo>` on the interval (python3 3.11+ pinned by absolute
 path, since launchd starts with a minimal `PATH`), which invokes
 `claude -p "/speckit-autopilot-run" --dangerously-skip-permissions` inside the repo.
 The permission bypass is what makes an *unattended* pass possible; runs are
@@ -395,20 +395,20 @@ you run `install` — it's strictly opt-in.
 
 ```bash
 specify extension add --dev /path/to/speckit-squads/extensions/autopilot
-# or, for the whole repo:  /path/to/speckit-squads/install.ts <project>
+# or, for the whole repo:  /path/to/speckit-squads/install.py <project>
 ```
 
-Installs are copies. `install.ts` stamps the project with the source commit
+Installs are copies. `install.py` stamps the project with the source commit
 (`.specify/speckit-squads-install.json`), and preflight step 8 runs
-`scripts/ts/install-stamp.ts` to say once when that copy is behind, with the
-`install.ts --force` command to refresh it and the `#N:` changes it is missing (issue #146).
+`scripts/py/install-stamp.py` to say once when that copy is behind, with the
+`install.py --force` command to refresh it and the `#N:` changes it is missing (issue #146).
 It compares against the source's default branch, not its checkout, and only the pathless
 `summary:` line goes into issue comments.
-Run it by hand any time: `bun .specify/extensions/autopilot/scripts/ts/install-stamp.ts`.
+Run it by hand any time: `python3 .specify/extensions/autopilot/scripts/py/install-stamp.py`.
 
 ## Optional: name each session after its issue (SessionStart hook)
 
-`hooks/session-title.ts` titles a Claude Code session after the speckit feature /
+`hooks/session-title.py` titles a Claude Code session after the speckit feature /
 GitHub issue it belongs to, so parallel backlog runs are easy to tell apart. It's
 a **Claude Code** hook (settings.json), not a speckit pipeline hook, so `specify`
 does not wire it up — add it to the consumer project's `.claude/settings.json`
@@ -422,7 +422,7 @@ yourself:
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/.specify/extensions/autopilot/hooks/session-title.ts\""
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.specify/extensions/autopilot/hooks/session-title.py\""
           }
         ]
       }
@@ -431,9 +431,10 @@ yourself:
 }
 ```
 
-(Adjust the path if your install location differs; with `--dev` installs the
-extension resolves back to this repo's source tree, so you can also point at
-`/path/to/speckit-squads/extensions/autopilot/hooks/session-title.ts` directly.)
+(Adjust the path if your install location differs. `--dev` copies the extension,
+so the hook runs the installed copy; refresh it with `./install.py --force`. A hook
+registered before the Python port names `hooks/session-title.ts` — change it to the
+line above.)
 
 ### What it does
 

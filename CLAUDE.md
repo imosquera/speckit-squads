@@ -7,11 +7,12 @@ This repo is the source of truth for a personal set of Spec Kit extensions and p
 ```
 extensions/<id>/   extension.yml + commands/ + scripts/
 presets/<id>/      preset.yml    + commands/ + templates/
-install.ts         install every extension+preset into a Spec Kit project
-uninstall.ts       remove every extension+preset from a Spec Kit project
-check-cli-usage.ts validate `specify <verb>` calls AND every script path in command files
-scripts/           gen-agent-index.ts (the consumer-side command->script index, run by install.ts) + check-script-paths.ts + jev.ts (the canonical Jev helper, see *Jev*)
-                   + manifest.ts (selectPresets/presetPriority)
+install.py         install every extension+preset into a Spec Kit project
+uninstall.py       remove every extension+preset from a Spec Kit project
+check-cli-usage.py validate `specify <verb>` calls AND every script path in command files
+run-tests.py       run every test-*.py, selftest-*.py and sim-destination.py --selftest
+scripts/           gen-agent-index.py (the consumer-side command->script index, run by install.py) + check-script-paths.py + jev.py (the canonical Jev helper, see *Jev*)
+                   + manifest.py (select_presets/preset_priority)
 .github/workflows/ci.yml   `test` job
 ```
 
@@ -21,21 +22,21 @@ never merges extension scripts into the core tree, so a consumer has **two** scr
 
 ```
 .specify/scripts/bash/                    core Spec Kit scripts — FLAT, no per-extension subdirs
-    check-prerequisites.sh  common.sh  create-new-feature.ts  setup-plan.sh  setup-tasks.sh
+    check-prerequisites.sh  common.sh  create-new-feature.sh  setup-plan.sh  setup-tasks.sh
 .specify/extensions/<id>/scripts/bash/    one tree per extension
 .specify/presets/<id>/
 ```
 
 There is no `.specify/scripts/bash/<extension-id>/`. Never guess a script path from the
 command name: **command names and script names do not correspond.** `/speckit-git-feature`
-runs `create-new-feature.ts` (not `feature.ts`), and that filename also collides with the
+runs `create-new-feature.py` (not `feature.py`), and that filename also collides with the
 unrelated core `scripts/bash/create-new-feature.sh`. The authoritative path for every
 extension command is the `- **Bash**:` line in its own `commands/*.md`; `ls` the extension
 tree before invoking anything.
 
 ## No PowerShell
 
-**Everything here is TypeScript run by bun. Never add a `.ps1`, a `scripts/powershell/` tree, or a
+**Everything here is Python run by `python3`. Never add a `.ps1`, a `scripts/powershell/` tree, or a
 `ps:` line pointing at a script this repo owns.** Nothing that consumes these
 extensions runs on Windows, so a PowerShell twin is never exercised — it is a
 second copy of logic whose only job is to stay identical to the first, and it
@@ -49,43 +50,56 @@ The three `ps:` lines still in `presets/*/commands/` point at **core Spec Kit's*
 inherited from upstream templates and are left alone; the rule is about scripts
 this repo owns.
 
-## Runtime: bun + TypeScript 7
+## Runtime: Python 3.11+
 
-**Our own JavaScript tooling is TypeScript run by bun** — shebang
-`#!/usr/bin/env bun`, never `node`/`npm`/`npx` — and it is typechecked by
-TypeScript 7 (the native compiler) via `bun run typecheck` against the root
-`package.json`/`tsconfig.json`. Run `bun install` once per checkout;
-`check-cli-usage.ts` runs the typecheck as part of install pre-flight when bun
-and `node_modules` are present, and warns and skips otherwise. The
-`parse-dont-validate` scanner needs no `typescript` at all: it parses with
-`oxc-parser` pinned at 0.151.0, taken from the machine cache
-`~/.cache/speckit-squads/pdv` (filled by `bun add` on first use, never
-`.specify/`) or this checkout's own copy — never from the consumer (issue #115,
-superseding #113's TS 5.x workaround). Consumer-side package managers stay polyglot —
-`install-deps.ts` reads each consumer's lockfile and must keep doing so.
+**Every script this repo ships is Python run by `python3`** — shebang
+`#!/usr/bin/env python3`, never `bun`/`node`/`npm`/`npx` — and it uses the standard
+library only. There are exactly two exceptions, and both resolve their dependency
+from a machine-level cache, never from `.specify/` (consumers commit it) and never from
+the consumer's own dependencies: Jev's Python SDK `typesafe-sdk`, cached in
+`~/.cache/speckit-squads/jev` (see *Jev*), and the `parse-dont-validate` TypeScript
+scanner's pinned `tree-sitter` + `tree-sitter-typescript`, cached in
+`~/.cache/speckit-squads/pdv` — the scanner needs no `typescript` at all, and the
+parser is never resolved from the consumer (issue #115, superseding #113's TS 5.x
+workaround). Both caches fill on first use with `uv pip install --target` (fallback
+pip). There is no typecheck step: `check-cli-usage.py` compiles every `.py` as
+part of install pre-flight instead. Consumer-side package managers stay polyglot —
+`install-deps.py` reads each consumer's lockfile and must keep doing so.
 
-**There is no Python and no bash.** Every script this repo ships is TypeScript
-under an item's `scripts/ts/` (or `hooks/`, the repo root, or the root `scripts/`),
-started with `bun <path>.ts`. Command files call them that way, and frontmatter keeps
-the `sh:` key Spec Kit selects by name with a `bun scripts/ts/<name>.ts` value.
-`check-cli-usage.ts` fails on any reference to a `scripts/bash/*.sh` of ours; core
-Spec Kit's own `scripts/bash/` stays allowed. Bun is therefore required wherever these
-items run — `install.ts` refuses to start without it. The bash port kept each
-script's CLI, output and exit codes, proved by running the old bash tests against the
-new scripts; the few intended differences are listed in its PR. The Python ports were held byte-for-byte to the Python they
-replaced (side-by-side diffs, every `--selftest` carried over), which is why a few
-helpers — autopilot's `py.ts`, diff-minimal's `scope-common.ts` — reproduce
-Python's whitespace, JSON and `repr` rules. The PDV driver scans Python *source*
-with its own tokenizer now, not `ast`: identical on a 2,300-finding corpus, but a
+**There is no bun, no node and no bash.** Every script this repo ships is Python
+under an item's `scripts/py/` (or `hooks/`, the repo root, or the root `scripts/`),
+started with `python3 <path>.py`. Command files call them that way, and frontmatter keeps
+the `sh:` key Spec Kit selects by name with a `python3 scripts/py/<name>.py` value.
+`check-cli-usage.py` fails on any reference to a `scripts/bash/*.sh` of ours, and on any
+reference to a `scripts/ts/*.ts` of ours or a `bun` invocation; core Spec Kit's own
+`scripts/bash/` stays allowed. Python 3.11+ is therefore required wherever these
+items run — `install.py` refuses to start without `python3` >= 3.11, and every script a
+command file runs opens with a guard that exits 2 (a SessionStart hook: 0) under an older
+`python3` — macOS's `/usr/bin/python3` is 3.9, and a crash there exits 1, which several
+gates read as a verdict. `check-script-paths.py` fails a script without it. Modules imported by
+other scripts are snake_case (`git_common.py`, `scope_common.py`, `manifest.py`,
+`autopilot_schedule.py`, `merge_gate.py`) so `import` can name them; CLI entry points
+keep their kebab-case names.
+
+**History.** The scripts were bash and Python, ported to TypeScript run by bun on
+2026-09-26, and are Python again since issue #165. Each port kept every script's CLI,
+output and exit codes: the bash port was proved by running the old bash tests against the
+new scripts, the Python→TypeScript ports were held byte-for-byte to the Python they
+replaced (side-by-side diffs, every `--selftest` carried over), and the return to Python
+was held to the same equivalence, proved by running the TypeScript tests against the
+Python scripts before the TypeScript was deleted; the few intended differences are listed
+in the PRs. The TypeScript-era emulation of Python's whitespace, JSON and `repr` rules
+is gone with it: autopilot's `py.ts` was deleted rather than ported, and diff-minimal's
+`scope-common.ts` became the plain-Python `scope_common.py`.
+The PDV driver scans Python *source*
+with its own tokenizer, not `ast`: identical on a 2,300-finding corpus, but a
 file with an indentation-only syntax error is scanned rather than rejected.
 
 **iOS targets don't change this.** Helper scripts for `-ios` presets and the iOS paths of
-the extensions are TypeScript/bun too. A script in an `-ios` twin that shares a filename
-with its base's script needs `export {}` so tsc treats it as a module, not as a
-global-scope clash with the other copy.
+the extensions are Python too.
 
-**Testing.** `bun run test` runs every `test-*.ts`, every `selftest-*.ts`,
-`sim-destination.ts --selftest` and `preflight-issues.ts --selftest`.
+**Testing.** `python3 run-tests.py` runs every `test-*.py`, every `selftest-*.py`,
+`sim-destination.py --selftest` and `preflight-issues.py --selftest`.
 
 ## Install / uninstall
 
@@ -94,8 +108,8 @@ Both scripts auto-discover every directory under `extensions/` and `presets/` th
 Both require a `<project-dir>` argument — there is no implicit `$PWD` default, so you can't accidentally install into the wrong place.
 
 ```bash
-./install.ts [--force] [--ts] [--ios] /path/to/spec-kit-project
-./uninstall.ts /path/to/spec-kit-project
+./install.py [--force] [--ts] [--ios] /path/to/spec-kit-project
+./uninstall.py /path/to/spec-kit-project
 ```
 
 **Language presets are opt-in; with no flag the installer installs only what is
@@ -108,14 +122,14 @@ flags are the whole choice, so pass them again on every `--force` refresh — a 
 them leaves already-installed language presets alone (noted as not refreshed), never
 uninstalls them. Each pair is built to coexist — the two members are similar but not the
 same, one per platform: they compose as `wrap` layers at the same priority
-(`presetPriority()` gives an `-ios` preset its base's number: tdd 11,
+(`preset_priority()` gives an `-ios` preset its base's number: tdd 11,
 parse-dont-validate 9), each gate checks only its own language, and each layer writes
 only its own sections — the constitution principles are `Parse, Don't Validate` and
 `Parse, Don't Validate — Swift`, the button sections `## Actions & Buttons` /
 `## Button System` and their `## iOS …` twins, and each library-research layer owns one
 section of the shared `research.md`. With exactly one of the flags, `--force` removes the
 other member of each pair, which is how a project switches. An `-ios` preset with no base
-installs under `--ios`. `gen-agent-index.ts` indexes only
+installs under `--ios`. `gen-agent-index.py` indexes only
 installed items. Extensions are not twinned; one copy serves every stack.
 
 Every install uses `specify ... add --dev <repo-path>`. **`--dev` installs from this repo; it does not symlink**, and it does not remember the path either: the consumer's `.specify/{extensions,presets}/.registry` entry says only `"source": "local"`, plus version, hash, priority and `installed_at`. Verified in the installed specify-cli:
@@ -127,13 +141,13 @@ Every install uses `specify ... add --dev <repo-path>`. **`--dev` installs from 
 **Consequence: edits made in this repo are NOT picked up live.** Any change — command markdown, scripts, templates, or the manifest — requires a refresh in the consumer:
 
 ```bash
-./install.ts --force /path/to/spec-kit-project
+./install.py --force /path/to/spec-kit-project
 ```
 
-Plain `./install.ts <project>` treats "already installed" as a no-op success, so it will **not** propagate edits. Use `--force` whenever you have changed anything here.
+Plain `./install.py <project>` treats "already installed" as a no-op success, so it will **not** propagate edits. Use `--force` whenever you have changed anything here.
 
 **Install stamp (issue #146).** Because nothing in `specify` records the source,
-`install.ts` writes `.specify/speckit-squads-install.json` in the consumer after
+`install.py` writes `.specify/speckit-squads-install.json` in the consumer after
 registration. `source` is this repo's **main** checkout (from `git rev-parse
 --git-common-dir`, so a worktree you installed from can be deleted later), stored with
 `$HOME` as `~` because consumers commit `.specify/`. `items["extensions/<id>"|"presets/<id>"]`
@@ -143,16 +157,16 @@ skipped for lack of `--ts`/`--ios`) keeps its entry, or gets `commit: ""` (unkno
 the check can never call it current. A removed TS/iOS counterpart loses its entry.
 Entries survive a change of `source`: commit hashes do not depend on the clone. The
 file is ours, outside both `.registry` files, so no `specify add` or `remove` rewrites
-it; `install.ts` writes it via a temp file and rename and skips it when `git` is
-missing. `uninstall.ts` deletes it.
+it; `install.py` writes it via a temp file and rename and skips it when `git` is
+missing. `uninstall.py` deletes it.
 
-The format and the check live in `extensions/autopilot/scripts/ts/install-stamp.ts`,
+The format and the check live in `extensions/autopilot/scripts/py/install-stamp.py`,
 because the check runs on the consumer side; both root scripts import it from there.
 The check compares each entry with the source's **default branch tip**:
 `refs/remotes/origin/HEAD`'s branch as last fetched, else local `main`. It never uses
 the checkout's HEAD, because a feature branch there is not a fix and a stale local
 `main` hides landed ones. Nothing is fetched. On `INSTALL: behind` it prints:
-- `update:` `<source>/install.ts --force <flags> <project>`, with the flags gathered
+- `update:` `<source>/install.py --force <flags> <project>`, with the flags gathered
   from all entries, since a refresh must repeat them. It is prefixed with
   `git -C <source> switch <base> && git -C <source> pull --ff-only &&` when the
   checkout is not on the base tip.
@@ -172,8 +186,8 @@ These each print one `INSTALL: unknown` line, and the script always exits 0:
 When some items are behind, the unknown ones are counted on the `behind` line instead.
 A source that is dirty *now* is only a note. The issue also asked for a `specify`
 status command; `specify` has no plugin verbs, so
-`bun .specify/extensions/autopilot/scripts/ts/install-stamp.ts` is that command.
-`selftest-install-stamp.ts` is the test.
+`python3 .specify/extensions/autopilot/scripts/py/install-stamp.py` is that command.
+`selftest-install-stamp.py` is the test.
 
 Note on capabilities (verified empirically): **only extensions can declare `hooks:` and register brand-new standalone commands**; a `hooks:` block or a new command in a `preset.yml` is silently dropped by `specify`. **Only presets can `wrap`/`replaces` an existing command body**; extensions add new commands and hooks but never rewrite a core command. When a feature needs both (e.g. `progress-report` wraps cycle commands *and* needs `before_*` hooks), ship it as a preset + companion extension pair.
 
@@ -183,12 +197,12 @@ that default silently disabled five `/speckit-implement` presets at once. Always
 declare `strategy:` explicitly. There is no `replaces:` key; it is not in the
 schema and is silently dropped. Presets are ordered by `(priority ASC, id ASC)`,
 lowest number outermost, and priority is an **install-time** argument, not a
-manifest field — so `install.ts`'s `PRIORITY` map (read via `presetPriority()`, which
+manifest field — so `install.py`'s `PRIORITY` map (read via `preset_priority()`, which
 gives an `-ios` preset its base's number) is load-bearing
 wherever more than one preset targets a command. The `/speckit-implement`
 ordering contract is tabulated in `README.md`; keep the two in sync.
 
-`install.ts` runs `check-cli-usage.ts` as a pre-flight and aborts on failure: every
+`install.py` runs `check-cli-usage.py` as a pre-flight and aborts on failure: every
 `specify <verb> [<subverb>]` inside a fenced bash block in `*/commands/*.md` is checked
 against `specify --help`, so a command file can't ship instructions to run CLI surface
 that doesn't exist. Prose outside code fences is ignored. Run it standalone any time.
@@ -198,41 +212,41 @@ an ordinary interactive session, so the path starts at `/` and the call dies wit
 `exit 127` — six sessions over 50 days paid that tax before it was caught (issue #59).
 Each block resolves the root itself with
 `PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"`, per block because
-each bash call is its own shell. `check-cli-usage.ts` fails the install on a bare use.
+each bash call is its own shell. `check-cli-usage.py` fails the install on a bare use.
 
 Anything that must reach *outside* `specify` — the Claude Code harness
 (`.claude/settings.json`) or the project's `CLAUDE.md` — ships as
-`scripts/ts/post-install.ts <project-dir>` inside the extension or preset that
-owns it. `install.ts` runs every executable one it finds after registration, and
-`uninstall.ts` runs the matching `scripts/ts/pre-uninstall.ts` before
+`scripts/py/post-install.py <project-dir>` inside the extension or preset that
+owns it. `install.py` runs every executable one it finds after registration, and
+`uninstall.py` runs the matching `scripts/py/pre-uninstall.py` before
 de-registering. Both are auto-discovered; both must be idempotent, since
 `--force` re-runs them.
 
-`uninstall.ts` only de-registers items from the target project; it never touches the source files in this repo.
+`uninstall.py` only de-registers items from the target project; it never touches the source files in this repo.
 
 ## Feature identity: `.specify/feature.json`
 
 The file is **gitignored per-worktree state**. It carries `source_issue` — the only part
 of a feature's identity that cannot be derived from git — plus `feature_directory`,
-written once at creation by `create-new-feature.ts` **solely for core Spec Kit's own
+written once at creation by `create-new-feature.py` **solely for core Spec Kit's own
 `get_feature_paths()`**, which hard-errors without it and takes `setup-plan.sh` down with
 it. Our tooling never reads `feature_directory`: branch, feature number, worktree path,
-and spec directory are resolved at read time by `spec_kit_resolve_feature()` in
-`extensions/git/scripts/ts/git-common.ts`.
+and spec directory are resolved at read time by `resolve_feature()` in
+`extensions/git/scripts/py/git_common.py`.
 
 **Our writers merge; core's does not, so `source_issue` is mirrored to a sidecar.**
-`spec_kit_write_feature_json()` is the only writer here and it preserves the keys it
+`write_feature_json()` is the only writer here and it preserves the keys it
 was not given. Core's `_persist_feature_json` (core `common.sh`, reached from
 `setup-plan` and every `get_feature_paths()` call) writes `feature_directory` with a
 plain `>` redirect, dropping `source_issue` mid-pipeline — the PR then opened with no
 `Closes #N` and the tracking issue stayed open after the merge (issue #78). Since core's
 writer is not ours to fix, the linkage is mirrored to
 `<worktree git dir>/speckit-source-issue`: private to the worktree, never shared, never
-committed, unreachable by core. `spec_kit_feature_source_issue()` recovers from it,
-heals the file, and warns on stderr; `auto-commit.ts` reads through that helper on every
+committed, unreachable by core. `feature_source_issue()` recovers from it,
+heals the file, and warns on stderr; `auto-commit.py` reads through that helper on every
 `after_*` phase, so the heal lands before the readers that still inline the `sed`
-(archive, session-title). `create-pr.ts` refuses to open a PR when the sidecar says the
-worktree was linked but the issue cannot be recovered. `./test-feature-json.ts` is the
+(archive, session-title). `create-pr.py` refuses to open a PR when the sidecar says the
+worktree was linked but the issue cannot be recovered. `./test-feature-json.py` is the
 check.
 
 Never reintroduce `branch_name`, `feature_num`, or `worktree_path` into that file, and
@@ -252,14 +266,14 @@ on first run in a project that still tracks it, so the migration is automatic.
 - `archive` — archive a completed feature folder, close linked GitHub issues
 - `autopilot` — `/speckit-autopilot-run`: take the **highest-ranked** eligible open issue (or a given issue number) from backlog to a reviewed **draft PR** by driving the whole pipeline unattended (specify → clarify auto-answered → plan → tasks → implement → review), binding the worktree to the existing issue and posting progress comments at every stage.
   A hard, non-recoverable stop writes a durable `autopilot:blocked` label plus an
-  `AUTOPILOT-BLOCKED:`-tagged comment, which `preflight-issues.ts` skips on and reads
+  `AUTOPILOT-BLOCKED:`-tagged comment, which `preflight-issues.py` skips on and reads
   the reason back out of — without it, removing the transient `autopilot:claimed`
   label left no durable state and one issue was re-picked in 10 consecutive runs
   (issue #32); only a human clears `autopilot:blocked`.
   **Unattended, nothing is asked in chat.** Under `SPECKIT_AUTOPILOT_UNATTENDED=1`
   the Operating contract routes every would-be question one of two ways. Either the
   coordinator answers it (clarify, Step 2.5, hook prompts, a sibling command's
-  picker), or, for an owner-gated decision, it parks the issue through `park-issue.ts`
+  picker), or, for an owner-gated decision, it parks the issue through `park-issue.py`
   with the question, a recommendation, the options and the owner's instructions on
   the one reason line (passed through a quoted heredoc), removes `autopilot:claimed`
   and exits. WIP is committed on the feature branch, never discarded or pushed, and
@@ -268,13 +282,13 @@ on first run in a project that still tracks it, so the migration is automatic.
   label alone would not make it pickable again. Step 2.5 reads the owner's reply
   after the park comment as a binding answer, and with no reply it parks again
   without re-deriving the question. A run that asked in chat left an issue claimed
-  with nobody to answer (issue #144). Launchers other than `autopilot-run.ts` must
+  with nobody to answer (issue #144). Launchers other than `autopilot-run.py` must
   export the variable themselves.
   **A run is bound to one repo and one checkout in both directions.** Input and
   schedule always were (`gh issue list` with no `--repo`; one launchd plist per repo
   root). Output was not: nothing checked where the *fix* had to land, so an issue
   whose target resolved into a different repo got worked and delivered there while
-  staying open behind it (issue #34). `check-target-repo.ts` is the guard — Step 1.5
+  staying open behind it (issue #34). `check-target-repo.py` is the guard — Step 1.5
   hands it every path the issue names, and a `FOREIGN`/`OUTSIDE` verdict is a durable
   stop. It keys on the git **common dir**, never `--show-toplevel`: autopilot always
   runs in a worktree, so comparing toplevels would flag every in-repo file as foreign.
@@ -286,17 +300,17 @@ on first run in a project that still tracks it, so the migration is automatic.
   first. The wider unclaimed window that buys is closed **after** the write rather
   than by ordering, because `gh issue edit --add-label` is not a compare-and-swap:
   adding a label that is already present emits no `labeled` timeline event, so
-  `claim-issue.ts` (the one writer of the claim — the skill calls it, never inline
+  `claim-issue.py` (the one writer of the claim — the skill calls it, never inline
   bash, issue #147) reads the newest such event before and after its own edit and
   exits 1 to yield (leaving the label alone — it is the winner's) when the two
   match. Unreadable timeline (either read failing, even part-way through
   pagination) means proceed, since a missing extra layer is not worse than the
   state before it existed. Under it, the wrapper's single-flight lock and Step
   2.0's re-check still cover the rest. The wrapper's exit handler unclaims only
-  an issue `claim-issue.ts` recorded as CLAIMED in the file named by
+  an issue `claim-issue.py` recorded as CLAIMED in the file named by
   `$SPECKIT_AUTOPILOT_CLAIM_FILE`; it used to unclaim whatever it had picked, so a
   run that yielded stripped the winner's label and a third tick could pick the
-  issue again. `selftest-claim-issue.ts` is the check.
+  issue again. `selftest-claim-issue.py` is the check.
   **An existing branch or worktree is reported with evidence, not as a bare
   verdict.** `SKIP: #N in-progress:<branch>` gave an operator who had just created
   that worktree himself nothing to act on, and staleness had to be judged by hand in
@@ -309,9 +323,9 @@ on first run in a project that still tracks it, so the migration is automatic.
   command the STALE output now prints. STALE downgrades the verdict on exactly one
   path — an *attended* explicit-issue run, which gets `RESUME:`/`CLEAN:` lines to
   choose between. Auto-pick and the explicit path under
-  `SPECKIT_AUTOPILOT_UNATTENDED=1` (exported by `autopilot-run.ts`) keep the hard
+  `SPECKIT_AUTOPILOT_UNATTENDED=1` (exported by `autopilot-run.py`) keep the hard
   SKIP; that variable is the only seam between a human and a scheduled tick, since
-  both reach the script as the same `preflight-issues.ts <file> <N>` call. Autopilot
+  both reach the script as the same `preflight-issues.py <file> <N>` call. Autopilot
   still never resumes or deletes work by itself.
   **Age means the age of the work, never of the commit it started from.** A worktree
   created seconds ago off a months-old base commit inherits that commit's date, is
@@ -335,7 +349,7 @@ on first run in a project that still tracks it, so the migration is automatic.
   output meant for people, whose `* `/`+ ` markers, colour codes and columns
   each broke the parse. The `+ ` git prints for a branch checked out in another
   worktree meant no worktree-backed branch could ever be reported STALE.
-  `preflight-issues.ts --cross-repo` (passed by both the skill and the wrapper) is the
+  `preflight-issues.py --cross-repo` (passed by both the skill and the wrapper) is the
   cleanup net for deliveries that already exist — it scans an issue's own thread for
   PR links, resolves them with `gh pr view --repo`, and skips an issue already
   delivered elsewhere. It never *sources* work from another repo; a finding can only
@@ -354,7 +368,7 @@ on first run in a project that still tracks it, so the migration is automatic.
   reuses a taken branch name, and parks only when a prior PR was rejected on its
   merits and this run would repeat it. The script stays
   read-only: it emits `DELIVERED: <n> <url> (<state>)` after the verdict and the
-  caller parks via `park-issue.ts` — the single writer of `autopilot:blocked` and the
+  caller parks via `park-issue.py` — the single writer of `autopilot:blocked` and the
   `AUTOPILOT-BLOCKED:` sentinel, shared by the skill and the wrapper. Both must park:
   the wrapper exits on `SKIP:` before the skill ever launches, and a delivered issue
   doesn't stop the scan, so a run can `PICK:` a later issue while an earlier delivered
@@ -381,10 +395,10 @@ on first run in a project that still tracks it, so the migration is automatic.
   features in `imosquera/enroute` while the run reported success (issue #45). A hook's
   registered command id **is** its slash command — `speckit.agent-context.update` →
   `/speckit-agent-context-update` — and a non-zero exit is a failure, not noise.
-  `check-cli-usage.ts` already fails the install on a `specify hook` line inside a
+  `check-cli-usage.py` already fails the install on a `specify hook` line inside a
   fenced bash block; the runtime invention is what the prose has to prevent.
   **The per-repo log is timestamped and attributed from the stream, not from the
-  decoder.** `stream-decode.ts` used to stamp `datetime.now()` at decode time, so a
+  decoder.** `stream-decode.py` used to stamp `datetime.now()` at decode time, so a
   buffered burst of turns minutes apart all printed on one wall-clock second and in
   an order that implied a history that never happened — the tail once read
   "reviews still running" as the last line of a pass that had already opened a draft
@@ -393,12 +407,12 @@ on first run in a project that still tracks it, so the migration is automatic.
   every line with the subagent that produced it (from `parent_tool_use_id`; the main
   session is untagged) using a `tool_use_id` -> label map built from
   `system/task_started`, and renders `task_started`/`task_notification` so a
-  subagent's start and finish are visible. `autopilot-run.ts` tees the raw
+  subagent's start and finish are visible. `autopilot-run.py` tees the raw
   stream-json to `<slug>.raw.jsonl` beside the decoded log so a finished pass can be
   re-decoded after a decoder fix without re-running it. Deliberately NOT per-run log
   files: passes are already single-flight under the wrapper's lock, so what was
   missing was per-line attribution, not per-file separation.
-  **The pick is ranked, not oldest-first.** `preflight-issues.ts`'s `auto_pick`
+  **The pick is ranked, not oldest-first.** `preflight-issues.py`'s `auto_pick`
   sorts the eligible pool by (priority label, bug-before-feature, age) instead of
   taking the first row of an oldest-first fetch, so a `p0` filed today no longer
   waits behind a year-old chore. `p0`/`P1`/`priority: p2`/`priority/p3` spellings
@@ -413,7 +427,7 @@ on first run in a project that still tracks it, so the migration is automatic.
   the winning rank (`[p0, bug, frontend]`); the explicit-issue path prints no rank because a
   typed number is already a choice. `--cross-repo` now runs per candidate in rank
   order until one is not already delivered, instead of only against the oldest.
-  The writer of this vocabulary is the git extension's `label-issue.ts` — keep
+  The writer of this vocabulary is the git extension's `label-issue.py` — keep
   `PRIORITY_RE`/`PRIORITY_WORDS`/`BUG_LABELS`/`LAYER_RANKS` in sync with it.
   Eligibility also honours **dependencies**: an issue whose body says
   `Blocked by: #N` is skipped while any named issue is still open
@@ -426,7 +440,7 @@ on first run in a project that still tracks it, so the migration is automatic.
   `Blocked by: #43,\n#44` read as unblocked the moment #43 closed (issue #76).
   A blank line, a bullet, or a new `key:` ends the marker; folding one line too
   many only over-blocks, which is the safe direction.
-  `preflight-issues.ts --selftest` is the check.
+  `preflight-issues.py --selftest` is the check.
   **Another open issue's work is built on only once it is merged into the base**
   (issue #143). A run whose plan said to build on a sibling's branch, unpushed in
   another session, polled for an hour and then copied the sibling's WIP files into
@@ -434,12 +448,12 @@ on first run in a project that still tracks it, so the migration is automatic.
   sibling's unreviewed commits into this PR (the Step 8/9 rebases keep them, and
   Step 10 could merge them), and the sibling's squash re-creates the duplicates. At
   plan time (and before implementing on the fast and `tooling`/`p3` paths) the
-  coordinator runs `dep-on-remote.ts <D>` for each open issue the spec/plan builds
+  coordinator runs `dep-on-remote.py <D>` for each open issue the spec/plan builds
   on. **`MERGED`** (a PR GitHub *links* to `#D` via `closedByPullRequestsReferences`,
   merged into the default branch) goes on after syncing with a fresh
   `origin/<base>`. **`PENDING`** (a linked open PR, or a pushed branch with a
   `/`-segment starting `D-`/`DDD-` and no PR) and **`NOT_ON_REMOTE`** park via
-  `park-issue.ts`. The run first commits its WIP unpushed, and the heredoc reason
+  `park-issue.py`. The run first commits its WIP unpushed, and the heredoc reason
   carries the tip sha plus the exact `git worktree remove … && git branch -D …`,
   since a leftover branch keeps preflight skipping the issue after the label is
   cleared. **`UNKNOWN`** (a failed lookup or a full page of links) is never
@@ -448,52 +462,56 @@ on first run in a project that still tracks it, so the migration is automatic.
   is why linkage replaced text search. A branch left over from a closed, unmerged
   linked PR does not count, and fork PRs' head names are ignored. Never build on,
   rebase onto or cherry-pick an unmerged sibling, never copy files out of another
-  worktree, never poll. The branch rule restates `locate()`'s because
-  `preflight-issues.ts` runs `main()` on import. `selftest-dep-on-remote.ts` is the
+  worktree, never poll. The branch rule restates `locate()`'s rather than
+  importing it: `preflight-issues.py` is a CLI, not a module. `selftest-dep-on-remote.py` is the
   check.
   **Ceremony is proportional to the change.** Step 2.5 is the fast path: a change
   that touches one behaviour in ~1–3 files with nothing structural and no real
   ambiguity skips Steps 3–6 entirely — no `spec.md`, `plan.md`, or `tasks.md` — and
   implements directly. Four documents for a three-line diff cost more than the work
-  and bury the diff in review. It is safe to skip the spec because `create-pr.ts`
+  and bury the diff in review. It is safe to skip the spec because `create-pr.py`
   falls back to the branch name for the PR title when there is none. Review, the
   commit, and the draft PR are **not** skippable on that path — they are the only
   gates left — and the moment the edit spreads past those bounds the run bails back
   to `/speckit-specify` and Steps 3–7.
   **Merge-on-green is opt-in, per project and per label** (Step 10, issue #128). The
   draft PR stays the default; `merge_on_green_labels` in `autopilot-config.yml` ships
-  empty. `merge-gate.ts` decides the mechanical half (a listed label, never `epic`/
+  empty. `merge-gate.py` decides the mechanical half (a listed label, never `epic`/
   `on-hold`, no changed file under `merge_on_green_never_paths`, every CI check green
   and at least one SUCCESS — skipped-only or no checks is not green; a truncated
   file list or an unparseable config is `UNKNOWN`, never "nothing protected"). The
   PR is marked ready **before** CI is judged, since draft-skipping workflows report SKIPPED); the coordinator owns the judgment half (gates, no
   open review or delta finding, no unfinished rebase). A refused `gh pr merge` goes
-  back to draft, never `--admin`. `selftest-merge-gate.ts` is the check.
-  Preflight step 8 runs `install-stamp.ts` (issue #146) and says once, never stopping,
+  back to draft, never `--admin`. `selftest-merge-gate.py` is the check.
+  Preflight step 8 runs `install-stamp.py` (issue #146) and says once, never stopping,
   when the project's installed copy is behind its source's default branch: the update
   command and the `#N:` changes since the stamped commit. Only the pathless `summary:`
   line goes into the issue comment (see *Install stamp*).
   Plus `/speckit-autopilot-schedule` to put `.run` on a recurring launchd timer (default every 2h, configurable; opt-in, macOS-only)
+  A job outlives the runner it names: its plist pins an absolute script path, so a port
+  (`scripts/bash/*.sh`, then bun `scripts/ts/*.ts`) left jobs running a deleted file.
+  `scripts/py/post-install.py` re-runs `install` with the job's own interval whenever an
+  existing plist does not name this install's `autopilot-run.py`; no job, no change.
   Scheduled passes use the Claude CLI's OAuth login, which lapses silently (issue
-  #142): `install`, `status` and each `autopilot-run.ts` log header read `claude auth
+  #142): `install`, `status` and each `autopilot-run.py` log header read `claude auth
   status --json` (`loginExpiresAt`, `loggedIn`) and warn when it is under 14 days
   away or logged out; under 3 days the run also comments on the picked issue, once
   per expiry date. `install`/`status` check with the job's env (plist PATH, HOME,
   USER), not the shell's. No expiry (a setup-token) or a missing `claude` prints
   nothing. The fix the warning names is `claude setup-token` saved to
   `$XDG_CONFIG_HOME/speckit-squads/claude-oauth-token` (default `~/.config`),
-  `chmod 600`: `autopilot-run.ts` passes it to `claude` as `CLAUDE_CODE_OAUTH_TOKEN`
+  `chmod 600`: `autopilot-run.py` passes it to `claude` as `CLAUDE_CODE_OAUTH_TOKEN`
   when that is unset — never in the plist, a log line or the repo, as with Jev's key.
-  `loginExpiryWarning()` and `oauthToken()` in `autopilot-schedule.ts` are the shared
-  helpers; `selftest-login-expiry.ts` drives them.
+  `login_expiry_warning()` and `oauth_token()` in `autopilot_schedule.py` are the shared
+  helpers; `selftest-login-expiry.py` drives them.
 - `git` — feature branches + worktree + linked GitHub issue (numbered to match the spec), issue sync via `speckit.git.issue` on the `after_specify` hook, clean, PR, auto-commit hooks across all phases.
   `/speckit-git-issue` also owns **triage labels**, the input side of autopilot's
-  ranked picker: `label-issue.ts` is the single writer of `p0`..`p3`,
+  ranked picker: `label-issue.py` is the single writer of `p0`..`p3`,
   `bug`/`feature` and `frontend`/`backend`/`integration`, plus the `mock-first`
   and `epic` markers — creating any label the repo lacks and keeping each axis
   exclusive (`--priority p1` removes the other three; `--layer backend` removes
   the other two). Markers are independent and only ever touch themselves.
-  **The spec→body render is a script, not prose.** `sync-issue-body.ts` is the
+  **The spec→body render is a script, not prose.** `sync-issue-body.py` is the
   single renderer and the single `gh issue edit --body` on the sync path: the
   command file used to describe the render in prose, so every run re-derived it
   in a fresh heredoc and four unattended runs in one 24-hour window each invented
@@ -510,9 +528,9 @@ on first run in a project that still tracks it, so the migration is automatic.
   erases it. It **refuses** rather than repairs: exit 2 leaves the issue
   untouched when the composed body would drop either region. `--render-only` is
   the create path (nothing to preserve yet), `--body-file` lets a caller own the
-  prose while keeping the surgery, and `./test-sync-issue-body.ts` is the check.
+  prose while keeping the surgery, and `./test-sync-issue-body.py` is the check.
   **A manual `/speckit-git-issue` with no linked issue checks for a duplicate
-  before it creates anything.** `find-duplicate-issues.ts` is the scan: it
+  before it creates anything.** `find-duplicate-issues.py` is the scan: it
   reduces the prospective title to its distinctive tokens and searches each one
   **separately**, because GitHub ANDs the terms of a single query and a
   full-sentence search returns nothing; candidates score one point per distinct
@@ -548,20 +566,20 @@ on first run in a project that still tracks it, so the migration is automatic.
   hook under autopilot), saying so when it does; an existing human-set priority is
   never re-asked or overwritten. Label failures are warnings, never errors.
   **A full-stack feature is filed as three issues, not one, and the frontend one
-  is always a mock.** `split-issue.ts` turns the tracking issue into a parent with
+  is always a mock.** `split-issue.py` turns the tracking issue into a parent with
   `frontend(mock): T`, `backend: T`, and `wire-up: T` children. The frontend child
   is `mock-first`: built against static in-repo fixtures with **no network calls at
   all**, so it starts immediately, is reviewable on its own, and freezes the data
   shape the backend child then implements; the wire-up child retires the fixtures.
   Three pieces of the mechanism are load-bearing and easy to break:
-  the **layer term** in `preflight-issues.ts`'s `rank_key`, which ranks
+  the **layer term** in `preflight-issues.py`'s `rank_key`, which ranks
   `frontend` < `backend` < `integration` (and an unlabelled issue level with
   `backend`) between the bug/feature term and the age tiebreak — that is the
-  implementation of "mock first". It used to fall out of `split-issue.ts`'s
+  implementation of "mock first". It used to fall out of `split-issue.py`'s
   creation order via the age tiebreak, which silently inverted the moment
   anyone raised the backend child's priority, titled it `fix: …`, or let
   `upsert` adopt an older backend issue (issue #56); the wire-up child's body carries
-  `Blocked by: #fe, #be`, which `preflight-issues.ts`'s new `blocked_by()` resolves
+  `Blocked by: #fe, #be`, which `preflight-issues.py`'s new `blocked_by()` resolves
   against the open-issue list it already fetched (no extra `gh` calls, and a
   dependency absent from that list counts as closed); and the parent is labelled
   `epic`, already a member of the picker's `BLOCK` set, so autopilot works the
@@ -576,8 +594,8 @@ on first run in a project that still tracks it, so the migration is automatic.
   layer label and a `Parent: #N` line. Nor is an `autopilot:claimed` issue, on any path: that run ships the whole issue in one PR, so children would be built
   twice (issue #126). Single-layer specs get the layer label and no
   split — and a frontend feature against an API that already exists is `frontend`
-  but **not** `mock-first`. `seed-graph.ts` builds the worktree's knowledge graph at creation
-  (from both `worktree-add.ts` and `create-new-feature.ts`, best-effort, skippable
+  but **not** `mock-first`. `seed-graph.py` builds the worktree's knowledge graph at creation
+  (from both `worktree-add.py` and `create-new-feature.py`, best-effort, skippable
   with `SPECKIT_SKIP_GRAPH=1`) — graph-first navigation was switching itself off in
   exactly the checkout where feature work starts. It passes the worktree path
   explicitly, because a bare `graphify update` rebuilds whichever project the CWD
@@ -586,8 +604,8 @@ on first run in a project that still tracks it, so the migration is automatic.
   accident, while a **tracked** one is left tracked and visible (no exclude, no
   `skip-worktree`, and an earlier run that hid it is healed) — a repo that commits
   its graph so every checkout and CI runner shares one is making a deliberate
-  choice. `./test-graph-tracking.ts` is the check.
-  `install-deps.ts` is its sibling on the same two creation sites (same
+  choice. `./test-graph-tracking.py` is the check.
+  `install-deps.py` is its sibling on the same two creation sites (same
   best-effort contract, skippable with `SPECKIT_SKIP_INSTALL=1`): a linked
   worktree gets the tracked files and nothing else, so six autopilot runs in
   three days each rediscovered the empty `node_modules` **mid-implement**,
@@ -612,10 +630,10 @@ on first run in a project that still tracks it, so the migration is automatic.
   checkout's path is likewise read whole out of `git worktree list --porcelain`
   rather than as an awk field: split on the space, `~/My Code/repo` resolved to
   `~/My` and every install was silently skipped for that repo.
-  `./test-worktree-deps.ts` is the check.
+  `./test-worktree-deps.py` is the check.
   **`/speckit-git-clean` never re-derives its own safety check.** Every
   destructive step — the `--force` reset, the issue close, the worktree removal,
-  the `branch -D` — sits behind `verify-landed.ts <branch>`, and a non-zero exit
+  the `branch -D` — sits behind `verify-landed.py <branch>`, and a non-zero exit
   refuses unless `--force` is passed. It exists because this repo squash-merges
   and a squash breaks ancestry: `git branch -d`, `git branch --merged` and
   `git merge-base --is-ancestor` all report "not merged" for work that is safely
@@ -639,12 +657,12 @@ on first run in a project that still tracks it, so the migration is automatic.
   feature against a base that predates its own merge and forces the operator onto
   `--force`. **`UNKNOWN` is a refusal, never a pass**: an unresolvable base or
   an unknown branch exits 2 and the branch stays — and so is an *unrunnable*
-  check. `clean.ts` fails closed rather than skipping: a detached HEAD (no branch
+  check. `clean.py` fails closed rather than skipping: a detached HEAD (no branch
   name) is verified by its commit sha, and no resolvable HEAD or a missing /
-  non-executable `verify-landed.ts` refuses unless `--force`. A condition that
+  non-executable `verify-landed.py` refuses unless `--force`. A condition that
   silently skips on those turns exactly the unverifiable cases into an unverified
-  delete. `./test-verify-landed.ts` is the check.
-  **`pr-supersede-check.ts` asks whether the base already shipped a stale PR's
+  delete. `./test-verify-landed.py` is the check.
+  **`pr-supersede-check.py` asks whether the base already shipped a stale PR's
   work, before anyone merges the base into it.** Two of five "merge in main and
   repush" sessions in three days learned it only after a worktree, an install
   and a 21-conflict merge, four of them add/add on files main had implemented
@@ -659,13 +677,13 @@ on first run in a project that still tracks it, so the migration is automatic.
   a stale `origin/main` lacks exactly the commits in question. The added files
   never reach a git command line (as arguments they are pathspecs, and
   `r/[id].ts` is a glob): each side is listed whole and intersected by literal
-  path. It shares `resolveBaseRef()` and `commit_exclude`
-  with `verify-landed.ts`. `./test-pr-supersede-check.ts` is the check.
-  **`clean.ts --all` is the repo-wide sweep, and `worktree-audit.ts` is its only
+  path. It shares `resolve_base_ref()` and `commit_exclude`
+  with `verify-landed.py`. `./test-pr-supersede-check.py` is the check.
+  **`clean.py --all` is the repo-wide sweep, and `worktree-audit.py` is its only
   judge.** Operators ask for "clean up merged worktrees and branches", not for one
   target, and each run re-derived the same worktree × PR table in ten-plus tool
   calls (issue #100). The audit prints one JSON record per worktree with a
-  verdict; only `landed` is cleaned, and `landedOnBase` is `verify-landed.ts`'s
+  verdict; only `landed` is cleaned, and `landedOnBase` is `verify-landed.py`'s
   answer, never a second content check. Precedence is the safety: main and
   current worktree, `base-branch` (a secondary worktree on the base itself, where
   the sweep would `branch -D main`), then structural unknowns, `dirty`, recent activity
@@ -675,20 +693,20 @@ on first run in a project that still tracks it, so the migration is automatic.
   open tracking issue), and only then
   `landed` — ahead of `closed-unmerged`, `no-pr-unpushed` and `unlanded`. Every
   unknown declines: a failed or truncated `gh pr list` is never "no PR". The sweep
-  spawns the single-target `clean.ts --worktree` per landed worktree, so the gate
+  spawns the single-target `clean.py --worktree` per landed worktree, so the gate
   runs again at deletion time, and `--force` is refused with `--all`. The audit
   uses `--no-optional-locks` and one fetch in the primary, because a status that
   refreshed an index would make every worktree read as in use on the next run.
   Both dirty checks pass `--untracked-files=all`, since `status.showUntrackedFiles=no`
   otherwise hides untracked work from a step that ends in `worktree remove --force`.
-  `./test-worktree-audit.ts` is the check.
+  `./test-worktree-audit.py` is the check.
   **A new feature branch starts from the fetched `origin/<base>`**, not the local base
-  (`featureStartPoint()`, `--no-track`): a local `main` three commits behind seeded
+  (`feature_start_point()`, `--no-track`): a local `main` three commits behind seeded
   every run with a rebase it did not need (issue #125). It falls back to HEAD, with a
   warning, when the local base has commits origin lacks, so local work is never dropped;
   autopilot stops on a fully diverged base and re-syncs before review and before the PR.
-  `create-new-feature.ts --source-issue N` binds a worktree to an **already existing** issue: it skips `gh issue create`, numbers from `N` unless `GIT_BRANCH_NAME`/`--number`/`--timestamp` fixes the name, writes the `source_issue` linkage into `.specify/feature.json` itself, and leaves the pre-existing issue title alone (only stubs it created get the `NNN: ` prefix). Without it, `GIT_BRANCH_NAME` alone leaves the worktree unlinked and every such caller had to post-patch `feature.json` in a second step (issue #44). `/speckit-git-pr --draft` is the human-review handoff mode: it passes `--draft` to `gh pr create` directly (no create-then-`gh pr ready --undo`) **and** skips the `/speckit-archive-feature` pre-step, so the tracking issue stays open and the spec stays unarchived until a human merges — autopilot's Step 9 uses it (issue #28). Every PR it opens is titled `#N: <spec H1>` — a prefix, never a trailing `(#N)`, since GitHub appends `(#<pr>)` itself on a squash merge and a title with both reads as two PR numbers; the squash commit subject uses the same string. It also inherits the tracking issue's **labels** (`pr_copy_labels`, default on) and carries an **agent-session footer** (`pr_session_footer`, default on) — the `claude --resume` id, the git author, and the claude.ai link. Both are read by `create-pr.ts` from `gh`, `git config`, and `CLAUDE_CODE_SESSION_ID`/`CLAUDE_CODE_BRIDGE_SESSION_ID` in the environment — **never passed in from the agent prompt**, because a model reporting its own session id hallucinates it and a wrong resume id is worse than none. Labels go on with `gh pr edit` *after* the PR exists, not `gh pr create --label`, which fails the whole create on one unknown label; `autopilot:*` is filtered out as run-state. `commit_exclude:` in `git-config.yml` lists repo-tracked generated artifacts whose canonical copy CI rebuilds on the default branch (`graphify-out/`), and **`scrub-commit-exclude.ts` is the single handler for them** — it unstages those paths, restores tracked edits to HEAD, drops untracked output, and reports every line it discarded. The untracked list is re-read **after** the unstage, never before: `git restore --staged` turns a staged *addition* into an untracked file, so the one reading taken up front is stale in exactly the case this exists for — a freshly generated dated snapshot swept up by the flow's own `git add -A` — and the scrub reported success while leaving `?? graphify-out/` for the next `git add` to commit. `create-pr.ts` and `clean.ts` call it, since those are where stray output could reach a branch (issue #62). `auto-commit.ts` does **not**: scrubbing at every phase boundary discarded each graph rebuild before the next phase could use it; it only holds the paths out of its commit with a `:(exclude)` pathspec and unstages any already staged (issue #109). One handler also replaces the six improvisations each phase had for a background graph rebuild dirtying the tree on its own, which blocked the squash, the pull, and the cleanup step in three different ways; a rebuild **in flight** is waited for on a bounded timeout rather than raced, and `--require-clean` exits 2 when anything outside the excluded paths is dirty, since that is real work and the caller should still refuse (issue #55). `create-pr.ts` additionally resets them to the base before opening the PR: the working tree is the handler's job, but a divergence already **committed** on the branch is invisible to it. The reset removes the path from the index *before* restoring the base's copy, because `git checkout <base> -- <dir>` leaves branch-added files behind and a dated snapshot dir is entirely branch-added. `./test-commit-exclude.ts` is the check. `create-pr.ts` **works on the caller's checkout and a fresh base** (issue #124): its root is `git rev-parse --show-toplevel` of the cwd, never the script's own location — rooted at the script, a call from a feature worktree through the main checkout's path landed on `main` and refused. It names the checkout and branch it is working on, and **refuses** the two calls where that would be a guess: outside any repository, and when the script sits in a *linked* worktree other than the cwd's checkout (the mirror case would squash and force-push whichever branch the cwd happened to hold). The squash and the `commit_exclude` reset both start from **one fork point: the later of `merge-base HEAD origin/<base>` (fetched first, via `resolveBaseRef()`) and `merge-base HEAD <local base>`**. A local `main` behind origin folded the base's own commits into the squash; a local `main` *ahead* of origin (unpushed work, or origin a stale fork) does the same the other way round, so neither ref alone is right. Fork points that are not ancestors of one another mean a diverged local base: origin's wins, with a warning. The reset restores the fork point's copy, not the base tip's — the PR diff is three-dot, so a rebuild the base took after the fork would itself show up as the branch's change. `--title <t>` replaces the spec H1 (the `#N: ` prefix still applies) and `--body-file <path>` replaces the generated description while `Closes #N` and the session footer are still appended — `Closes #N` unless the body already closes the linked issue in text GitHub acts on, so a mention inside a code fence, inline code or an HTML comment does not suppress it (issue #78 again); on a PR that already exists they are applied with one `gh pr edit`, only the ones passed, and a failed edit is an error. An unreadable or empty `--body-file` exits 1 before anything is pushed. The extension ships **one implementation only** (see *No PowerShell* above) — the twin was deleted rather than taught the same rules, since a second copy of a handler whose whole point is being the single one is a second place for it to drift. Empty by default (issue #22)
-- `progress` — companion to the `progress-report` preset: `before_tasks`/`before_implement` lifecycle hooks that mark those two phases active on the dashboard card. Exists because presets can't declare hooks and the preset's `wrap` is clobbered whenever another preset **replaces** the same command body; a hook fires regardless. Since #25 the `before_implement` half is belt-and-braces — `/speckit-implement` now composes properly — but `explicit-task-dependencies` still **replaces** `speckit.tasks`, so the `before_tasks` hook remains the only thing covering that phase. Owns no writer — resolves the preset's `progress_report.ts` and no-ops if absent. Install alongside the preset.
+  `create-new-feature.py --source-issue N` binds a worktree to an **already existing** issue: it skips `gh issue create`, numbers from `N` unless `GIT_BRANCH_NAME`/`--number`/`--timestamp` fixes the name, writes the `source_issue` linkage into `.specify/feature.json` itself, and leaves the pre-existing issue title alone (only stubs it created get the `NNN: ` prefix). Without it, `GIT_BRANCH_NAME` alone leaves the worktree unlinked and every such caller had to post-patch `feature.json` in a second step (issue #44). `/speckit-git-pr --draft` is the human-review handoff mode: it passes `--draft` to `gh pr create` directly (no create-then-`gh pr ready --undo`) **and** skips the `/speckit-archive-feature` pre-step, so the tracking issue stays open and the spec stays unarchived until a human merges — autopilot's Step 9 uses it (issue #28). Every PR it opens is titled `#N: <spec H1>` — a prefix, never a trailing `(#N)`, since GitHub appends `(#<pr>)` itself on a squash merge and a title with both reads as two PR numbers; the squash commit subject uses the same string. It also inherits the tracking issue's **labels** (`pr_copy_labels`, default on) and carries an **agent-session footer** (`pr_session_footer`, default on) — the `claude --resume` id, the git author, and the claude.ai link. Both are read by `create-pr.py` from `gh`, `git config`, and `CLAUDE_CODE_SESSION_ID`/`CLAUDE_CODE_BRIDGE_SESSION_ID` in the environment — **never passed in from the agent prompt**, because a model reporting its own session id hallucinates it and a wrong resume id is worse than none. Labels go on with `gh pr edit` *after* the PR exists, not `gh pr create --label`, which fails the whole create on one unknown label; `autopilot:*` is filtered out as run-state. `commit_exclude:` in `git-config.yml` lists repo-tracked generated artifacts whose canonical copy CI rebuilds on the default branch (`graphify-out/`), and **`scrub-commit-exclude.py` is the single handler for them** — it unstages those paths, restores tracked edits to HEAD, drops untracked output, and reports every line it discarded. The untracked list is re-read **after** the unstage, never before: `git restore --staged` turns a staged *addition* into an untracked file, so the one reading taken up front is stale in exactly the case this exists for — a freshly generated dated snapshot swept up by the flow's own `git add -A` — and the scrub reported success while leaving `?? graphify-out/` for the next `git add` to commit. `create-pr.py` and `clean.py` call it, since those are where stray output could reach a branch (issue #62). `auto-commit.py` does **not**: scrubbing at every phase boundary discarded each graph rebuild before the next phase could use it; it only holds the paths out of its commit with a `:(exclude)` pathspec and unstages any already staged (issue #109). One handler also replaces the six improvisations each phase had for a background graph rebuild dirtying the tree on its own, which blocked the squash, the pull, and the cleanup step in three different ways; a rebuild **in flight** is waited for on a bounded timeout rather than raced, and `--require-clean` exits 2 when anything outside the excluded paths is dirty, since that is real work and the caller should still refuse (issue #55). `create-pr.py` additionally resets them to the base before opening the PR: the working tree is the handler's job, but a divergence already **committed** on the branch is invisible to it. The reset removes the path from the index *before* restoring the base's copy, because `git checkout <base> -- <dir>` leaves branch-added files behind and a dated snapshot dir is entirely branch-added. `./test-commit-exclude.py` is the check. `create-pr.py` **works on the caller's checkout and a fresh base** (issue #124): its root is `git rev-parse --show-toplevel` of the cwd, never the script's own location — rooted at the script, a call from a feature worktree through the main checkout's path landed on `main` and refused. It names the checkout and branch it is working on, and **refuses** the two calls where that would be a guess: outside any repository, and when the script sits in a *linked* worktree other than the cwd's checkout (the mirror case would squash and force-push whichever branch the cwd happened to hold). The squash and the `commit_exclude` reset both start from **one fork point: the later of `merge-base HEAD origin/<base>` (fetched first, via `resolve_base_ref()`) and `merge-base HEAD <local base>`**. A local `main` behind origin folded the base's own commits into the squash; a local `main` *ahead* of origin (unpushed work, or origin a stale fork) does the same the other way round, so neither ref alone is right. Fork points that are not ancestors of one another mean a diverged local base: origin's wins, with a warning. The reset restores the fork point's copy, not the base tip's — the PR diff is three-dot, so a rebuild the base took after the fork would itself show up as the branch's change. `--title <t>` replaces the spec H1 (the `#N: ` prefix still applies) and `--body-file <path>` replaces the generated description while `Closes #N` and the session footer are still appended — `Closes #N` unless the body already closes the linked issue in text GitHub acts on, so a mention inside a code fence, inline code or an HTML comment does not suppress it (issue #78 again); on a PR that already exists they are applied with one `gh pr edit`, only the ones passed, and a failed edit is an error. An unreadable or empty `--body-file` exits 1 before anything is pushed. The extension ships **one implementation only** (see *No PowerShell* above) — the twin was deleted rather than taught the same rules, since a second copy of a handler whose whole point is being the single one is a second place for it to drift. Empty by default (issue #22)
+- `progress` — companion to the `progress-report` preset: `before_tasks`/`before_implement` lifecycle hooks that mark those two phases active on the dashboard card. Exists because presets can't declare hooks and the preset's `wrap` is clobbered whenever another preset **replaces** the same command body; a hook fires regardless. Since #25 the `before_implement` half is belt-and-braces — `/speckit-implement` now composes properly — but `explicit-task-dependencies` still **replaces** `speckit.tasks`, so the `before_tasks` hook remains the only thing covering that phase. Owns no writer — resolves the preset's `progress_report.py` and no-ops if absent. Install alongside the preset.
 - `review` — multi-agent code review, **one engine for every scope**: `/speckit-review-run`
   reviews the feature branch (Mode A), the working directory (Mode B), or a GitHub PR
   (`--pr N`, Mode C) with the same agents (code — incl. security/performance — arch,
@@ -734,12 +752,12 @@ on first run in a project that still tracks it, so the migration is automatic.
   or none changed code. **A missing or empty snapshot is exit 2, never that skip**:
   an empty list from a mistyped directory read exactly like "no fix changed code".
   Autopilot hands open delta findings on as a `gh pr comment`, never by editing
-  the PR body `create-pr.ts` built. It is not an aspect.
+  the PR body `create-pr.py` built. It is not an aspect.
   **The coordinator hands each reviewer its scope; it never lets one infer it.** A
   subagent inherits the session cwd — regularly the main checkout on `main`, not the
   feature worktree — so a reviewer once produced confident findings about an unrelated
   working tree, and a review of the wrong tree reads exactly like a review that passed
-  (issue #52). `detect-changed-files.ts` therefore emits `repo_root` (absolute) and
+  (issue #52). `detect-changed-files.py` therefore emits `repo_root` (absolute) and
   `diff_base` (the merge-base, empty in Mode B) alongside the file list, and
   step 6a of `run.md` requires both verbatim in every reviewer prompt, with a
   `SCOPE ERROR:` refusal — not a review of whatever was lying around — when the branch
@@ -757,14 +775,14 @@ on first run in a project that still tracks it, so the migration is automatic.
   reviews the committed half of the change and calls it a pass. The PowerShell twin
   was deleted rather than kept in sync: nothing here runs on Windows, and a second
   copy of this logic is a second place for it to drift.
-  `./test-review-scope.ts` is the check
+  `./test-review-scope.py` is the check
 - `stale-tasks-guard` — `before_implement` lifecycle hook that halts `/speckit-implement` when `spec.md` was modified more recently than `tasks.md` (the signal that a late `/speckit-clarify`/`/speckit-specify` edit invalidated the task plan), directing the operator to re-run `/speckit-tasks`; `--force` bypasses with a logged acknowledgement. Shipped as an extension rather than a preset wrap/replace so it fires regardless of which preset owns the `/speckit-implement` command body.
 
 **Presets**
 - `claude-ask-questions` — interactive clarify/checklist for Claude
-- `explicit-task-dependencies` — `tasks-template` with explicit dependency edges + Execution Wave DAG; overrides `/speckit-implement` to fan each wave's `[P]` tasks out to subagents in parallel (`/speckit-tasks` must mark `[P]` on every task whose file set — every file it edits, all named in its description — is disjoint from those of the other tasks in its wave, issue #148), ticking finished tasks with `mark-tasks.ts` (by id or range) rather than a hand-typed `sed`/`sd` (issue #137)
+- `explicit-task-dependencies` — `tasks-template` with explicit dependency edges + Execution Wave DAG; overrides `/speckit-implement` to fan each wave's `[P]` tasks out to subagents in parallel (`/speckit-tasks` must mark `[P]` on every task whose file set — every file it edits, all named in its description — is disjoint from those of the other tasks in its wave, issue #148), ticking finished tasks with `mark-tasks.py` (by id or range) rather than a hand-typed `sed`/`sd` (issue #137)
 - `functional-constitution` — `/speckit-constitution` **wrapper** that injects and normalizes a mandatory functional-programming governance section. Stacks with `parse-dont-validate`'s constitution layer: both match their section by title (not roman numeral) and renumber all principle sections sequentially, so neither clobbers the other (issue #37)
-- `spec-minimal` — one job: artifact minimalism. Wraps `/speckit-specify` to strip `## Assumptions`, `### Key Entities`, and `## Success Criteria` from `spec.md`; wraps `/speckit-plan` to hold the feature tree to `spec.md`, `plan.md`, `tasks.md`, `checklists/`, and optional `quickstart.md`/`research.md` — only `data-model.md` and `contracts/` are forbidden. `checklists/requirements.md` is written by core's own `/speckit-specify` and `research.md` by the stacked `library-research` preset, so forbidding either made the enforcer delete a file another shipped item had just written; the allow-list is `ALLOWED` in `enforce-minimal-tree.ts` and this line has been wrong often enough to get the same bug filed three times (#27, #31, #46). Enforced by a mandatory prompt rule plus the self-healing `scripts/ts/enforce-minimal-tree.ts`, which folds any forbidden artifact into `plan.md` under a sentinel block and deletes it; unknown top-level entries only warn, so stacking is safe
+- `spec-minimal` — one job: artifact minimalism. Wraps `/speckit-specify` to strip `## Assumptions`, `### Key Entities`, and `## Success Criteria` from `spec.md`; wraps `/speckit-plan` to hold the feature tree to `spec.md`, `plan.md`, `tasks.md`, `checklists/`, and optional `quickstart.md`/`research.md` — only `data-model.md` and `contracts/` are forbidden. `checklists/requirements.md` is written by core's own `/speckit-specify` and `research.md` by the stacked `library-research` preset, so forbidding either made the enforcer delete a file another shipped item had just written; the allow-list is `ALLOWED` in `enforce-minimal-tree.py` and this line has been wrong often enough to get the same bug filed three times (#27, #31, #46). Enforced by a mandatory prompt rule plus the self-healing `scripts/py/enforce-minimal-tree.py`, which folds any forbidden artifact into `plan.md` under a sentinel block and deletes it; unknown top-level entries only warn, so stacking is safe
 - `diff-minimal` — sibling to `spec-minimal`, and the distinction is the whole
   point: that one makes the **spec** shorter, this one makes the **change**
   smaller. A spec that faithfully restates an issue's seven-file wish list yields
@@ -778,17 +796,17 @@ on first run in a project that still tracks it, so the migration is automatic.
   the tracking issue for free because `/speckit-git-issue` renders whatever
   sections `spec.md` contains, and `## Scope discipline`, whose
   `**MUST NOT touch:**` backticked-glob list is the machine-checkable half.
-  `check-scope-sections.ts` asserts both exist and are populated after specify —
+  `check-scope-sections.py` asserts both exist and are populated after specify —
   `None.` is an accepted answer for either, since a spec with no corrections
   should say so rather than invent one — and the `/speckit-plan` wrap runs
-  `check-plan-scope.ts`, which fails with `file:line` when `plan.md`/`tasks.md`
+  `check-plan-scope.py`, which fails with `file:line` when `plan.md`/`tasks.md`
   plan work in a forbidden path. It reads the **artifacts, not the diff**: at
   plan time there is no diff, and the plan is the cheap moment to catch it.
   Two exemptions keep it from crying wolf (a checker that does gets disabled
   within a day): lines whose own text negates (`MUST NOT`, `out of scope`, …)
   and everything under a heading matching scope/non-goals/corrections/constraints.
   Both checkers read **folded logical lines**, never physical ones
-  (`scope-common.ts`'s `logical_lines()`, which reports the line the block
+  (`scope_common.py`'s `logical_lines()`, which reports the line the block
   started on). These artifacts are prose and every editor wraps prose: matching
   physical lines ended a `MUST NOT touch:` list at its first continuation —
   nine paths silently became one and the gate passed — and stripped the
@@ -812,13 +830,13 @@ on first run in a project that still tracks it, so the migration is automatic.
   `## Actions & Buttons` table (screen, label, `button`/`link`, primary/secondary/
   tertiary, destructive safeguard) or an explicit `None — no user-facing UI.`; the
   plan gets `## Button System` with five populated markers (Component, Color roles,
-  States, Touch targets, Placement). `check-buttons.ts spec|plan` is the gate and
+  States, Touch targets, Placement). `check-buttons.py spec|plan` is the gate and
   checks only what is mechanical: at most one primary per screen, links take no
   role, 1–3 word non-generic button labels, destructive labels name their object and
   carry a confirm/type/undo safeguard, no touch target under 44×44. Jargon,
   "match the moment", and placement quality stay prompt-only, because a checker
   that guesses at prose cries wolf. A screen with buttons and no primary is a
-  note, not a failure: a toolbar has none. `selftest-button-design.ts` is the check
+  note, not a failure: a toolbar has none. `selftest-button-design.py` is the check
 - `tdd` — `wrap` layer on `speckit.implement` that runs every behaviour-changing
   task through Red-Green-Refactor: list the scenarios, then per scenario write one
   test, run the whole suite and see it fail **for the expected reason** (a syntax
@@ -829,17 +847,17 @@ on first run in a project that still tracks it, so the migration is automatic.
   a story's test tasks are the Red wave, confirmed failing before the
   implementation wave starts. **Priority 11**, inside `parse-dont-validate` (9),
   outside `explicit-task-dependencies` (20). Gated on a green suite and
-  `check-tests-accompany.ts` (exit 1 when production source changed since the
+  `check-tests-accompany.py` (exit 1 when production source changed since the
   merge-base with no test file changed; 4 on an empty change set, which is not a
   pass). Red-before-green itself is recorded per scenario in the report, not
   checked mechanically. That same release made tests mandatory in
   `explicit-task-dependencies`' tasks template.
-  **Jev assist (issue #116)** is optional: the shared `jev.ts` (see *Jev* below)
+  **Jev assist (issue #116)** is optional: the shared `jev.py` (see *Jev* below)
   answers the four bounded judgment calls (`red-reason`, `baseline`, `covers`,
   `exempt`), and every call's `record` goes into the per-scenario record.
   `red-reason` is gated: shadow mode until `SPECKIT_JEV_AUTOMATE=red-reason`
-  (or the legacy `TDD_JEV_AUTOMATE_RED=1`). `selftest-tdd.ts` checks the gate;
-  `scripts/selftest-jev.ts` checks the cases
+  (or the legacy `TDD_JEV_AUTOMATE_RED=1`). `selftest-tdd.py` checks the gate;
+  `scripts/selftest-jev.py` checks the cases
 - `library-research` — `/speckit-plan` wrapper (chainable via `{CORE_TEMPLATE}`) that, after the plan is written, uses live web search to check whether existing libraries can replace hand-rolled build-it-yourself surface area (auth, parsing, queues, retries, etc.); writes findings + a recommendation per unknown to its own `## Library research — TypeScript/web` section of `research.md` (the `-ios` twin owns `## Library research — iOS`, so both coexist in a mixed project) and revises `plan.md` in place when a library is a clear win. No-ops when the plan has no such surface area.
 - `ponytail-plan` — `wrap` layer on `speckit.plan` that applies the ponytail ladder
   (YAGNI → reuse → stdlib → native → installed dep → one line → new code) at the
@@ -849,11 +867,11 @@ on first run in a project that still tracks it, so the migration is automatic.
   rung-1 item is cut and a rung-2–6 item is rewritten in `plan.md`, not merely
   noted. The record is a mandatory `## Ladder` table (`Item | Kind | Rung | Reason`)
   or `None — extends existing code only.`; a new dependency (rung 7) needs a
-  `**Dependency justification:**` line. `check-ladder.ts` checks only the mechanical
+  `**Dependency justification:**` line. `check-ladder.py` checks only the mechanical
   half. **Priority 8**, so it wraps outside `parse-dont-validate` (9) and every
   default-10 plan layer and judges what they wrote; sharing 8 with
   `implement-prelude-skills` is harmless since that one targets implement only. The
-  ladder is embedded, so the plugin is optional. `selftest-ponytail-plan.ts` is the
+  ladder is embedded, so the plugin is optional. `selftest-ponytail-plan.py` is the
   check
 - `portfolio-audit` — portfolio-wide `/speckit-analyze` override
 - `worktree-isolation` — forces `/speckit-implement` to run inside the feature worktree.
@@ -869,8 +887,8 @@ on first run in a project that still tracks it, so the migration is automatic.
   of `explicit-task-dependencies`, since a subagent inherits neither. Keep the three
   copies word for word.
 - `implement-prelude-skills` — `/speckit-implement` override that invokes the `ponytail:ponytail` skill (when available) as a mandatory prelude before implementation begins. Implementation-discipline skills only: a prose-register skill compresses the very audit trail an unattended `/speckit-autopilot-run` depends on, so it does not belong in the prelude (issue #72)
-- `parse-dont-validate` — overrides `/speckit-constitution` (injects a canonical "Parse, Don't Validate" governance section), `/speckit-plan` (requires a "Parse Boundaries" design section: trust boundaries + branded domain types + parsers; chainable via `{CORE_TEMPLATE}`), and `/speckit-implement` (applies the discipline while writing TypeScript/Python, then gates completion on a deterministic scanner — Python via its own tokenizer (it no longer runs Python), TypeScript via a bun-run helper on a pinned `oxc-parser` from the machine cache, so no TS install is needed — flagging `any`/`Any`, stray `JSON.parse`/`json.loads`, boolean validators, and narrowing casts outside parser modules). **The gate scans TypeScript only for now**: Python files are skipped, not flagged, unless `PDV_PYTHON=1` — the Python scanner and its tests stay, so turning it back on is that one variable.
-  **The gate is one invocation: `parse_dont_validate.ts scan --new-only`.** The two
+- `parse-dont-validate` — overrides `/speckit-constitution` (injects a canonical "Parse, Don't Validate" governance section), `/speckit-plan` (requires a "Parse Boundaries" design section: trust boundaries + branded domain types + parsers; chainable via `{CORE_TEMPLATE}`), and `/speckit-implement` (applies the discipline while writing TypeScript/Python, then gates completion on a deterministic scanner — Python via its own tokenizer, TypeScript via a pinned `tree-sitter` + `tree-sitter-typescript` from the machine cache, run in-process (`pdv_ts_scan.py`), so no TS install is needed — flagging `any`/`Any`, stray `JSON.parse`/`json.loads`, boolean validators, and narrowing casts outside parser modules). **The gate scans TypeScript only for now**: Python files are skipped, not flagged, unless `PDV_PYTHON=1` — the Python scanner and its tests stay, so turning it back on is that one variable.
+  **The gate is one invocation: `parse_dont_validate.py scan --new-only`.** The two
   deterministic steps around it used to be driven by hand every run (issue #66) and
   both had exactly one right answer: change-set detection now anchors at the git
   worktree root instead of the cwd — `git diff --name-only` reports root-relative
@@ -887,35 +905,35 @@ on first run in a project that still tracks it, so the migration is automatic.
   one non-zero the implement gate may proceed past, and only for a run that truly
   wrote no TypeScript or Python. They all used to print
   `no TypeScript/Python files to scan` and exit `0`, so a typo in the flag was
-  indistinguishable from a passing gate. The bun helper is the same defect one
-  layer down: it reads a JSON job on **stdin** and ignores file arguments, and a
+  indistinguishable from a passing gate. The TypeScript scanner run as a script
+  (`pdv_ts_scan.py`) is the same defect one layer down: it reads a JSON job on **stdin** and ignores file arguments, and a
   direct call with filenames printed `{"findings":[]}` — it now refuses file
   arguments, empty/malformed stdin and a zero-file job, and an unreadable source
   is an error rather than a silent skip. It never resolves anything from the
   project, so a monorepo package scans the same as the root while the driver
-  stays anchored at the repo root for git paths. `./test-pdv-changeset.ts`
+  stays anchored at the repo root for git paths. `./test-pdv-changeset.py`
   is the check
-- `progress-report` — wraps the five cycle commands (specify/plan/tasks/implement/review) to keep a per-branch status card current in an agent-os dashboard repo (default `~/Code/agent-os`, configurable via `AGENT_OS_DASHBOARD`); rewrites `<dashboard>/branches/<slug>.md` with per-phase status + review substeps on each transition, no-op when the dashboard is absent. A review substep is `done` only when its pass was launched and returned a review, `skipped` when it was never launched (a substep-only status, kept by `done-all`) and `blocked` when it was launched and produced none: the wrapper used to close with a blanket all-seven-`done` line, so a two-pass fast-path review read as full coverage (issue #123). The `substep` verb exits 1 on an unknown status, while reading a card stays lenient. **Rollout order:** one card containing `skipped` fails the whole agent-os `astro build` and cold `astro dev` start (`InvalidContentEntryDataError`) and survives rewrites, so agent-os `src/content.config.ts` must accept `skipped` for substeps *before* `./install.ts --force` is run on any consumer. The `wrap` on tasks/implement is dropped when another preset **replaces** those bodies, so pair it with the `progress` **extension** (above), whose lifecycle hooks cover those two phases clobber-immune.
+- `progress-report` — wraps the five cycle commands (specify/plan/tasks/implement/review) to keep a per-branch status card current in an agent-os dashboard repo (default `~/Code/agent-os`, configurable via `AGENT_OS_DASHBOARD`); rewrites `<dashboard>/branches/<slug>.md` with per-phase status + review substeps on each transition, no-op when the dashboard is absent. A review substep is `done` only when its pass was launched and returned a review, `skipped` when it was never launched (a substep-only status, kept by `done-all`) and `blocked` when it was launched and produced none: the wrapper used to close with a blanket all-seven-`done` line, so a two-pass fast-path review read as full coverage (issue #123). The `substep` verb exits 1 on an unknown status, while reading a card stays lenient. **Rollout order:** one card containing `skipped` fails the whole agent-os `astro build` and cold `astro dev` start (`InvalidContentEntryDataError`) and survives rewrites, so agent-os `src/content.config.ts` must accept `skipped` for substeps *before* `./install.py --force` is run on any consumer. The `wrap` on tasks/implement is dropped when another preset **replaces** those bodies, so pair it with the `progress` **extension** (above), whose lifecycle hooks cover those two phases clobber-immune.
 
 - `tdd-ios` — `tdd` for iOS: detects Swift/ObjC/Metal tests and runs `swift test` or `xcodebuild test` on an iOS Simulator
 - `button-design-ios` — `button-design` against a SwiftUI/HIG table, with a SwiftUI Button System
-- `parse-dont-validate-ios` — 2.0.0: a Swift-only lexer gate, rules PDV001–005 (`Any`/`AnyObject`, `JSONSerialization` etc., `Bool` validators, `as!`, `try!`); needs only bun. `./test-pdv-ios-changeset.ts` is the check
+- `parse-dont-validate-ios` — 2.0.0: a Swift-only lexer gate, rules PDV001–005 (`Any`/`AnyObject`, `JSONSerialization` etc., `Bool` validators, `as!`, `try!`); needs only `python3`. `./test-pdv-ios-changeset.py` is the check
 - `library-research-ios` — `library-research` searching Apple frameworks, then `apple/swift-*` packages, then Swift Package Index
 
 **iOS in the extensions** (one copy each, serving both kinds of project):
-- `git` — `install-deps.ts` adds CocoaPods, Carthage, `swift package resolve` and `xcodebuild -resolvePackageDependencies`, running Node/Python first and iOS after (for React Native). The `XCODE_ARTIFACTS` guard (`DerivedData/`, `.build/`, `xcuserdata/`, `*.xcuserstate`, `.swiftpm/xcode/xcuserdata/`, `Pods/`, `*.xcresult`) keeps untracked artifacts out of auto-commits in every project, and initialize-repo writes them to `.gitignore`; already-tracked paths are left alone.
+- `git` — `install-deps.py` adds CocoaPods, Carthage, `swift package resolve` and `xcodebuild -resolvePackageDependencies`, running Node/Python first and iOS after (for React Native). The `XCODE_ARTIFACTS` guard (`DerivedData/`, `.build/`, `xcuserdata/`, `*.xcuserstate`, `.swiftpm/xcode/xcuserdata/`, `Pods/`, `*.xcresult`) keeps untracked artifacts out of auto-commits in every project, and initialize-repo writes them to `.gitignore`; already-tracked paths are left alone.
 - `review` — 2.2.0: Swift/iOS checklist subsections, a `languages:` line from the coordinator, and an `ignored_files` JSON key for Xcode churn.
-- `autopilot` — preflight runs `check-target-repo.ts --kind`. On iOS it resolves the scheme and a destination via `sim-destination.ts` (override: `SPECKIT_AUTOPILOT_SIM_DESTINATION`) and gates with xcodebuild/swift; needs full Xcode plus a Simulator runtime. A project's own test entry point (`package.json` `test`, Makefile target, constitution) replaces the test line only if it drives xcodebuild/`swift test`, and xcodebuild always gets exactly one `-destination`: run one that pins its own as is, pass `$DEST` to one that takes it (issue #139). `sim-destination.ts` warns on stderr when the entry point pins one. Web gates are unchanged.
+- `autopilot` — preflight runs `check-target-repo.py --kind`. On iOS it resolves the scheme and a destination via `sim-destination.py` (override: `SPECKIT_AUTOPILOT_SIM_DESTINATION`) and gates with xcodebuild/swift; needs full Xcode plus a Simulator runtime. A project's own test entry point (`package.json` `test`, Makefile target, constitution) replaces the test line only if it drives xcodebuild/`swift test`, and xcodebuild always gets exactly one `-destination`: run one that pins its own as is, pass `$DEST` to one that takes it (issue #139). `sim-destination.py` warns on stderr when the entry point pins one. Web gates are unchanged.
 
 `spec-minimal` 2.0.0 is a breaking split: UI preview → `spec-ui-preview`, issue sync → the `git` extension. See the migration note in `README.md`.
 
 ## Jev: bounded judgment calls
 
-`scripts/jev.ts` asks TypeSafe's Jev (through `@typesafe-ai/sdk`) the yes/no and
+`scripts/jev.py` asks TypeSafe's Jev (through the Python SDK `typesafe-sdk`) the yes/no and
 pick-one questions the pipeline used to pause on, and is the **canonical copy**:
-every item that asks Jev ships a byte-identical `scripts/ts/jev.ts`, because
-items install into a consumer independently. `check-script-paths.ts` fails the
-install on a drifted copy — edit `scripts/jev.ts`, then `cp` it over every copy.
+every item that asks Jev ships a byte-identical `scripts/py/jev.py`, because
+items install into a consumer independently. `check-script-paths.py` fails the
+install on a drifted copy — edit `scripts/jev.py`, then `cp` it over every copy.
 
 | Case | Asked by | Acts on its own |
 |---|---|---|
@@ -934,36 +952,36 @@ in shadow mode); every call prints a `record` that goes into the caller's
 report. Questions stay bounded: one-sentence criteria, and every Choice carries
 `none_of_these`. A gated verdict decides only once its case is in
 `SPECKIT_JEV_AUTOMATE` (comma list or `all`), which is lifted only after
-`jev.ts measure --case C --records F` has replayed past records. The key comes
+`jev.py measure --case C --records F` has replayed past records. The key comes
 from `TYPESAFE_API_KEY`, else the user's key file (`$XDG_CONFIG_HOME/typesafe/key`,
 then `~/.typesafe_key`) — so Jev is on wherever that file exists, including
 launchd runs that never source a shell profile — and never from an argument, a
 log line, or a file in the repo. The SDK is resolved from the
-project, then beside the script, then `~/.cache/speckit-squads/jev`, which the
-first use fills with `bun add` — never `.specify/` (consumers commit it) or the
-project's dependencies. `scripts/selftest-jev.ts` drives every case through the
+running interpreter, then a `.venv` beside the script, then `~/.cache/speckit-squads/jev`, which the
+first use fills with `uv pip install --target` (fallback pip) — never `.specify/` (consumers commit it) or the
+project's dependencies. `scripts/selftest-jev.py` drives every case through the
 real SDK against a fake server and checks the copies.
 
 ## When you add a new extension or preset
 
 1. Drop the new directory under `extensions/<id>/` or `presets/<id>/` with a valid manifest. The install/uninstall scripts will pick it up automatically — do **not** edit them.
-1a. **Declare every script under `provides.scripts:`** with `file:` and, when one command owns it, `command:`. This is not decoration — `check-cli-usage.ts` fails the install when a command file references a script that is undeclared or missing, and `scripts/gen-agent-index.ts` builds the consumer's command→script table from these entries. An undeclared script is invisible to agents working in a consumer project.
+1a. **Declare every script under `provides.scripts:`** with `file:` and, when one command owns it, `command:`. This is not decoration — `check-cli-usage.py` fails the install when a command file references a script that is undeclared or missing, and `scripts/gen-agent-index.py` builds the consumer's command→script table from these entries. An undeclared script is invisible to agents working in a consumer project.
     The `name:` is a bare `^[a-z0-9-]+$` slug (`create-new-feature`, not
-    `create-new-feature.ts`): specify 1.2 rejects anything else and lists the
-    whole extension as Corrupted. `check-script-paths.ts` enforces it.
+    `create-new-feature.py`): specify 1.2 rejects anything else and lists the
+    whole extension as Corrupted. `check-script-paths.py` enforces it.
 1b. If the item needs harness-level wiring (a `.claude/settings.json` hook, a
-    `CLAUDE.md` rule), ship it as `scripts/ts/post-install.ts` plus a
-    `scripts/ts/pre-uninstall.ts` that reverses it exactly. Declare both under
+    `CLAUDE.md` rule), ship it as `scripts/py/post-install.py` plus a
+    `scripts/py/pre-uninstall.py` that reverses it exactly. Declare both under
     `provides.scripts:`.
 2. Update the **Currently shipped** list above with one bullet: `` `<id>` — one-line description ``.
 3. Update the matching list in `README.md` so the user-facing doc stays in sync.
-4. If a consumer project should pick it up, run `./install.ts --force <project>` from there.
+4. If a consumer project should pick it up, run `./install.py --force <project>` from there.
 
 ## When you remove an extension or preset
 
 1. `rm -rf extensions/<id>` or `presets/<id>`.
 2. Delete its bullet from **Currently shipped** above and from `README.md`.
-3. Run `./uninstall.ts <project>` in any consumer that still has it registered, or `specify {extension,preset} remove <id>` ad-hoc.
+3. Run `./uninstall.py <project>` in any consumer that still has it registered, or `specify {extension,preset} remove <id>` ad-hoc.
 
 ## Manifest references
 

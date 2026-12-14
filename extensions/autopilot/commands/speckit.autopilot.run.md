@@ -23,10 +23,10 @@ $ARGUMENTS
 
 Optional. If the input contains an issue number (e.g. `#42` or `42`), extract it as
 `N` and work **that** issue instead of auto-picking by rank — but still apply the
-eligibility checks in Step 1 (via `preflight-issues.ts`) and refuse (explaining why)
+eligibility checks in Step 1 (via `preflight-issues.py`) and refuse (explaining why)
 if it's already in progress, parked, or already claimed by another autopilot run.
 With no input, auto-pick per Step 1 and set `N` to whichever issue the script picks.
-This is also how the wrapper (`autopilot-run.ts`) hands off: it runs its own
+This is also how the wrapper (`autopilot-run.py`) hands off: it runs its own
 preflight to decide whether to launch at all, then passes the picked issue number as
 `$ARGUMENTS` so this run binds to the exact same issue instead of re-picking
 independently.
@@ -47,9 +47,9 @@ independently.
 - **Stop only on a hard blocker** (see [Stop conditions](#stop-conditions)). A
   wrong-but-recoverable guess is acceptable; a wrong *irreversible* action is not.
 - **Unattended, never ask in chat.** Under `SPECKIT_AUTOPILOT_UNATTENDED=1`
-  (exported by `autopilot-run.ts`; check with
+  (exported by `autopilot-run.py`; check with
   `echo "${SPECKIT_AUTOPILOT_UNATTENDED:-}"`, where empty, `0`, `false`, `no` and
-  `off` mean attended, as in `preflight-issues.ts`) nobody reads the chat. Never call
+  `off` mean attended, as in `preflight-issues.py`) nobody reads the chat. Never call
   `AskUserQuestion` and never end the run on a question. Every place that would ask
   routes here, and is handled in one of two ways:
   - **You answer it.** This covers clarify questions (Step 4), the Step 2.5 call,
@@ -59,13 +59,13 @@ independently.
   - **The owner has to decide.** Some questions only the owner can answer, such as
     whether user data may go to a third party without consent, spend, or a
     destructive guess ([Stop conditions](#stop-conditions)). Those are parked:
-    the options and your recommendation go on the issue through `park-issue.ts`, the
+    the options and your recommendation go on the issue through `park-issue.py`, the
     claim comes off, and the run exits cleanly. See
     [Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask).
   An unattended run once asked such a question in chat and stopped. Nobody saw it, and
   the issue stayed claimed until a human read the session log (issue #144).
   Attended runs still ask. The variable is the only signal, so any launcher other
-  than `autopilot-run.ts` (another scheduler, a CI job, a bare `claude -p`) must
+  than `autopilot-run.py` (another scheduler, a CI job, a bare `claude -p`) must
   export `SPECKIT_AUTOPILOT_UNATTENDED=1` itself for this rule to apply.
 - **Optional lifecycle hooks run by default — `optional` is not `skip`.** Every
   registered `before_*` / `after_*` hook is part of the pipeline a human-driven run
@@ -122,7 +122,7 @@ step after writing code is worse than one that never starts.
 3. **Clean base.** You're on the repo's default branch (or a clean tree) so the new
    worktree forks from a sane point. Note (don't auto-discard) uncommitted junk.
    The worktree starts from the **fetched** `origin/<base>`, never from a local base
-   that has fallen behind it: `create-new-feature.ts` fetches and branches from
+   that has fallen behind it: `create-new-feature.py` fetches and branches from
    `origin/<base>` itself (issue #125). Being behind is fine. Being **diverged** is
    not: if the local base has commits origin lacks *and* origin has commits it lacks,
    stop now, before anything is picked or claimed, and name both counts:
@@ -146,8 +146,8 @@ step after writing code is worse than one that never starts.
    On macOS:
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   SCHED="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/autopilot-schedule.ts"
-   [ -f "$SCHED" ] && bun "$SCHED" status --project "$PROJECT_DIR" | head -1
+   SCHED="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/autopilot-schedule.py"
+   [ -f "$SCHED" ] && python3 "$SCHED" status --project "$PROJECT_DIR" | head -1
    ```
    If the first line is `NOT SCHEDULED`, say once, then continue with this run:
 
@@ -166,8 +166,8 @@ step after writing code is worse than one that never starts.
    whole run:
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   GUARD="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/check-target-repo.ts"
-   bun "$GUARD" --repo-root "$PROJECT_DIR" --kind
+   GUARD="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/check-target-repo.py"
+   python3 "$GUARD" --repo-root "$PROJECT_DIR" --kind
    # => "KIND: workspace App.xcworkspace" | "KIND: project App.xcodeproj"
    #    | "KIND: package Package.swift"   | "KIND: none" (exit 1)
    ```
@@ -179,8 +179,8 @@ step after writing code is worse than one that never starts.
      non-zero exit is just the "no iOS target" answer, not a failure.)
    - Any other `KIND` is an **iOS/Swift** project. Resolve the Simulator destination:
      ```bash
-     SIM="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/sim-destination.ts"
-     xcodebuild -version && DEST="$(bun "$SIM")" && echo "$DEST"
+     SIM="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/sim-destination.py"
+     xcodebuild -version && DEST="$(python3 "$SIM")" && echo "$DEST"
      # => "platform=iOS Simulator,id=<udid>"   (device + runtime on stderr)
      ```
      - **The project's own test entry point, with exactly one destination.** An
@@ -192,7 +192,7 @@ step after writing code is worse than one that never starts.
        top, not the iOS one. It replaces only the raw `xcodebuild test` line, never
        the build gate, and `xcodebuild` must end up with **exactly one**
        `-destination`:
-       - it pins one (visible in it, or `sim-destination.ts` warns on stderr) → run
+       - it pins one (visible in it, or `sim-destination.py` warns on stderr) → run
          it **as is**. Appending `$DEST` makes two, and `xcodebuild` reports "No
          tests executed" — not a broken toolchain (issue #139).
          `SPECKIT_AUTOPILOT_SIM_DESTINATION` does not change its device then.
@@ -214,7 +214,7 @@ step after writing code is worse than one that never starts.
        simulator, unless the package only builds for iOS (`platforms: [.iOS…]` and
        UIKit imports), in which case treat it like a project: `xcodebuild -scheme
        <package> -destination "$DEST"` works on a package directory too.
-     - `sim-destination.ts` exits 1 when no iOS runtime is installed (or `simctl` is
+     - `sim-destination.py` exits 1 when no iOS runtime is installed (or `simctl` is
        missing because only the Command Line Tools are selected) — a **Missing
        capability** stop: installing a runtime is interactive. Nothing is picked or
        claimed yet, so there is nothing to park; stop and name what is missing. Set
@@ -239,13 +239,13 @@ step after writing code is worse than one that never starts.
    `SPECKIT_PYTHON_EXECUTABLE` at a Python that has it. Never work around it
    mid-plan.
 8. **Is the installed copy behind its source?** (advisory, non-blocking — issue #146).
-   Every extension and preset here is a copy, stamped by the source's `install.ts`
+   Every extension and preset here is a copy, stamped by the source's `install.py`
    with the commit it came from. A copy that is behind keeps hitting bugs already
    fixed upstream:
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   STAMP_CHECK="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/install-stamp.ts"
-   [ -f "$STAMP_CHECK" ] && bun "$STAMP_CHECK" "$PROJECT_DIR"
+   STAMP_CHECK="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/install-stamp.py"
+   [ -f "$STAMP_CHECK" ] && python3 "$STAMP_CHECK" "$PROJECT_DIR"
    ```
    The comparison is against the source's default branch (as last fetched), not
    whatever branch its checkout is on. On `INSTALL: behind`, say it **once**, now, in
@@ -261,7 +261,7 @@ step after writing code is worse than one that never starts.
 
 "Eligible" = open, not already in progress, not parked, not already claimed by
 another autopilot run. Among the eligible, the pick is the **highest-ranked**, not
-the oldest: `preflight-issues.ts` orders candidates by **priority label** (`p0` <
+the oldest: `preflight-issues.py` orders candidates by **priority label** (`p0` <
 `p1` < `p2` < `p3`, with an unlabelled issue treated as `p2`), then **bugs before
 features** within a tier, then oldest `createdAt` as the final tiebreak. A backlog
 with no triage labels therefore behaves exactly as it used to — oldest-first —
@@ -279,20 +279,20 @@ fails** with `JSONDecodeError: Expecting value: line 1 column 1 (char 0)`.
 `python3 -` reads its *program* from stdin, and the heredoc `<<'PY'` binds stdin to
 the heredoc text — that redirect wins over the pipe, so `gh`'s JSON never reaches
 Python and `json.load(sys.stdin)` reads an empty stream. You cannot route both the
-script *and* the data through one stdin. `fetch-open-issues.ts` sidesteps this by
+script *and* the data through one stdin. `fetch-open-issues.py` sidesteps this by
 landing the data in a file first (sorted oldest-first — the ranking above reorders
 it, and this sort is what makes age the stable final tiebreak — with `labels` and
-`body` included for the ranking and the empty-body check), so every reader — this skill or `preflight-issues.ts`
+`body` included for the ranking and the empty-body check), so every reader — this skill or `preflight-issues.py`
 directly — takes a **file path**, never stdin:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-FETCH_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/fetch-open-issues.ts"
-bun "$FETCH_SCRIPT" /tmp/autopilot_issues.json
+FETCH_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/fetch-open-issues.py"
+python3 "$FETCH_SCRIPT" /tmp/autopilot_issues.json
 ```
 
 **Run the shared eligibility script for BOTH paths — never restate the rules
-inline.** `preflight-issues.ts` is the single source of truth for what counts as
+inline.** `preflight-issues.py` is the single source of truth for what counts as
 eligible (block labels — including `autopilot:claimed` — empty body, and an
 existing branch/worktree/PR). An inline reimplementation of this list has drifted
 from the script before (the explicit-issue path once omitted `autopilot:claimed`,
@@ -301,14 +301,14 @@ which is exactly how two runs collided on the same issue — see issue #19). Alw
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-PREFLIGHT_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/preflight-issues.ts"
+PREFLIGHT_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/preflight-issues.py"
 
 # With an explicit issue number in $ARGUMENTS, validate THAT issue only:
-bun "$PREFLIGHT_SCRIPT" /tmp/autopilot_issues.json "$N" --cross-repo
+python3 "$PREFLIGHT_SCRIPT" /tmp/autopilot_issues.json "$N" --cross-repo
 # => "PICK: #42 \"Fix the thing\" (explicit)"  or  "SKIP: #42 <reason>"
 
 # With no input, auto-pick the highest-ranked eligible issue:
-bun "$PREFLIGHT_SCRIPT" /tmp/autopilot_issues.json --cross-repo
+python3 "$PREFLIGHT_SCRIPT" /tmp/autopilot_issues.json --cross-repo
 # => "PICK: #42 \"Fix the thing\" [p0, bug] (7 open — 2 parked, 1 in-progress)"  or  "SKIP: ..."
 # Either PICK may be followed by "PRIOR: 42 <url> closed-unmerged head=<branch>: <note>" lines.
 ```
@@ -353,7 +353,7 @@ is the one who knows whether that spec was theirs. Never pick for them. Before
 issue #60 this same situation printed `SKIP: #237 in-progress:237-contacts` and
 nothing else, so an operator who had *just* created that worktree in the previous
 session was refused with nothing to act on, seven times in fifty days. Under
-`autopilot-run.ts` the verdict never appears — the wrapper exports
+`autopilot-run.py` the verdict never appears — the wrapper exports
 `SPECKIT_AUTOPILOT_UNATTENDED=1` and the hard `SKIP:` stands, because there is
 nobody to answer and a live sibling run must never be reaped.
 
@@ -365,8 +365,8 @@ then stop:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
-bun "$PARK_SCRIPT" "$N" \
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/park-issue.py"
+python3 "$PARK_SCRIPT" "$N" \
   "delivered by <PR-URL> (<state>) — close this issue, or clear the autopilot:blocked label if that PR does not resolve it" \
   --title "✅ **Already delivered**"
 ```
@@ -375,7 +375,7 @@ Do **not** close the issue yourself: a linked PR is strong evidence, not proof, 
 whether it truly resolves the issue is a human's call. Parking stops the waste;
 closing is theirs.
 
-`autopilot-run.ts` parks deliveries it finds in its own launch preflight, using the
+`autopilot-run.py` parks deliveries it finds in its own launch preflight, using the
 same script — it exits before this skill ever starts, so it cannot delegate the
 write here (and a delivered issue does not stop preflight's scan, so it can also
 surface one while still picking a different issue). Parking is idempotent: an issue
@@ -415,8 +415,8 @@ older ones that were skipped, and any `PRIOR:` PRs) before you start building.
 ## Step 1.5 — Confirm the fix belongs in THIS repo
 
 **An autopilot run is bound to exactly one repository and one checkout.**
-`autopilot-schedule.ts` writes the repo root into the launchd plist (one plist per
-checkout, labelled `com.speckit.autopilot.<repo-slug>`), and `fetch-open-issues.ts`
+`autopilot-schedule.py` writes the repo root into the launchd plist (one plist per
+checkout, labelled `com.speckit.autopilot.<repo-slug>`), and `fetch-open-issues.py`
 reads issues only from that repo's own `gh issue list`. The work must land there
 too — this run may not open a PR against a different repository.
 
@@ -441,7 +441,7 @@ can actually be closed — **after** the write, not by ordering: the claim block
 compares the issue's `labeled` timeline event before and against after its own edit,
 and a run whose edit produced no new event is looking at somebody else's claim and
 yields. That check works at any ordering, which is why the ordering can stay the one
-that never claims an undeliverable issue. Underneath it, `autopilot-run.ts`'s
+that never claims an undeliverable issue. Underneath it, `autopilot-run.py`'s
 single-flight lock still serializes this machine's ticks and Step 2.0's liveness
 re-check still catches a sibling that got as far as a branch or worktree.
 
@@ -451,8 +451,8 @@ guard in one call:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-GUARD="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/check-target-repo.ts"
-bun "$GUARD" path/to/one.py ~/some/other/file.ts
+GUARD="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/check-target-repo.py"
+python3 "$GUARD" path/to/one.py ~/some/other/file.ts
 # => "INSIDE: … → <repo>"   per target, then (iOS repos only) "KIND: …", then
 #    "OK: 2 target(s) inside <repo>"          (exit 0 — proceed)
 #    "BLOCKED: 1 of 2 target(s) not in <repo>" (exit 1 — stop, see below)
@@ -473,8 +473,8 @@ that is the point of running the guard here.
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
-bun "$PARK_SCRIPT" "$N" \
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/park-issue.py"
+python3 "$PARK_SCRIPT" "$N" \
   "fix target <path> lives in <other-repo>; this autopilot run is bound to <this-repo> — move the issue to that repo, or clear autopilot:blocked if it can be fixed here" \
   --title "📍 **Wrong repository**"
 ```
@@ -491,14 +491,14 @@ it is read-only, deterministic, and can rule the issue out entirely (issue #48);
 everything else waits, and the read-after-write check below is what keeps that
 ordering safe rather than merely cheap. This is the one and
 only place that applies the `autopilot:claimed` label — the wrapper script
-(`autopilot-run.ts`) no longer claims on your behalf; it only decides whether to
+(`autopilot-run.py`) no longer claims on your behalf; it only decides whether to
 launch you and which issue to hand you. That split matters: if the wrapper claimed
 *and* the skill claimed, a session could see its own wrapper-applied claim during
 its eligibility check and mistake it for a competing run (the "self-starve" bug).
 Because claiming now happens exactly once, per run, inside the skill, that
 confusion can't happen — you always know the claim on your picked issue is yours.
 
-**Claim with the script — never hand-roll the label write.** `claim-issue.ts` is
+**Claim with the script — never hand-roll the label write.** `claim-issue.py` is
 the one writer of `autopilot:claimed`, and it verifies the claim is yours: adding a
 label that is already there is a silent no-op, so a successful `gh issue edit`
 proves nothing on its own. GitHub records a `labeled` timeline event only when the
@@ -508,8 +508,8 @@ to another run:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-CLAIM_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/claim-issue.ts"
-bun "$CLAIM_SCRIPT" "$N"
+CLAIM_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/claim-issue.py"
+python3 "$CLAIM_SCRIPT" "$N"
 # => "CLAIMED: #42"  (exit 0 — the claim is yours)
 #    "YIELD: #42 was already claimed by another run at <time> by <login> — yielding"  (exit 1)
 #    "FAILED: claim failed on #42 — stopping rather than risk a collision"  (exit 1)
@@ -530,7 +530,7 @@ skipped`): the verification is an added layer, and losing it leaves you exactly
 where every run stood before it existed, not somewhere worse.
 
 Labeling still isn't a distributed lock, so treat the whole thing as
-defense-in-depth: the local single-flight lock in `autopilot-run.ts` serializes
+defense-in-depth: the local single-flight lock in `autopilot-run.py` serializes
 same-machine ticks, the label plus this read-after-write serializes
 cross-machine/manual runs, and Step 2's fresh liveness re-check catches whatever
 gets past both. Remember to
@@ -557,7 +557,7 @@ mismatched numbering.
    with yourself on every single run. `--worktree-check` only looks at
    branches/worktrees/PRs, never labels, so it can't trip on your own claim:
    ```bash
-   bun "$PREFLIGHT_SCRIPT" --worktree-check "$N"
+   python3 "$PREFLIGHT_SCRIPT" --worktree-check "$N"
    ```
    **Only `CLEAR` means proceed.** Anything else — `LIVE:` or `STALE:` — is a
    collision: a branch, worktree, or PR for `#N` now exists that did not exist a
@@ -579,7 +579,7 @@ mismatched numbering.
 1. Derive a slug from the issue title (kebab-case, trimmed) and the branch name
    `NNN-slug`, zero-padded to the repo's convention (e.g. `082-signup-thankyou`).
    **The name must be unused.** Reusing a closed PR's branch re-pushes onto the dead
-   attempt (issue #140), and `create-pr.ts`'s `gh pr view <branch>` then resolves
+   attempt (issue #140), and `create-pr.py`'s `gh pr view <branch>` then resolves
    the old CLOSED PR, prints `[OK] PR already exists`, and opens nothing. A name is
    taken when it equals any `PRIOR:` line's `head=`, or either of these finds it:
    ```bash
@@ -607,8 +607,8 @@ mismatched numbering.
    `/speckit-git-worktree` — bind it explicitly:
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   BIND_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/bind-feature-issue.ts"
-   bun "$BIND_SCRIPT" "$N" "<absolute path to the new worktree>"
+   BIND_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/bind-feature-issue.py"
+   python3 "$BIND_SCRIPT" "$N" "<absolute path to the new worktree>"
    ```
    Do **not** write the file by hand. Both that script and `--source-issue` go
    through the git extension's shared writer, `spec_kit_write_feature_json()`,
@@ -620,7 +620,7 @@ mismatched numbering.
    (issue #21).
 
    `source_issue` is the only key you ever write or read here. The file also
-   carries a `feature_directory` written once by `create-new-feature.ts` purely
+   carries a `feature_directory` written once by `create-new-feature.py` purely
    for core Spec Kit's own `get_feature_paths()` — leave it alone, and never
    resolve a path from it. Never add `branch_name`, `feature_num`, or
    `worktree_path`: every part of a feature's identity is derived from git at
@@ -636,7 +636,7 @@ mismatched numbering.
    printf '\033]0;autopilot #%s: %s\007' "$N" "<short issue title>"
    ```
    This sets the *terminal tab* only — Claude's own session title can't be renamed
-   mid-run. Durable naming comes from the `session-title.ts` SessionStart hook
+   mid-run. Durable naming comes from the `session-title.py` SessionStart hook
    (see the extension README): any session you open or **resume inside this
    worktree** is auto-titled `#N: <issue title>`.
 6. **Post the first progress comment** on the issue: "🤖 Autopilot picked this up —
@@ -692,7 +692,7 @@ your planned change (files, rough line count, what changes) to files and run:
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 gh issue view "$N" --json title,body --jq '"# " + .title + "\n\n" + .body' > /tmp/autopilot_issue_$N.md
 # /tmp/autopilot_change_$N.md: your planned change, written before this call
-bun "$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/jev.ts" fast-path \
+python3 "$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/jev.py" fast-path \
   --issue /tmp/autopilot_issue_$N.md --change /tmp/autopilot_change_$N.md; echo "exit=$?"
 ```
 
@@ -704,7 +704,7 @@ step 4's bail-out below still applies to a Jev-chosen fast path.
 **On the fast path:**
 
 1. **Skip Steps 3–6 entirely** — no `spec.md`, `plan.md`, `tasks.md`, no clarify.
-   `create-pr.ts` falls back to the branch name when there is no spec, so nothing
+   `create-pr.py` falls back to the branch name when there is no spec, so nothing
    downstream breaks.
 2. **Post the decision** as the issue comment for this phase: "🤖 Fast path — small
    change (<what changes, which files>); skipping spec/plan/tasks. Jev: `<record>`."
@@ -864,8 +864,8 @@ in every block):
 ```bash
 D=<dependency issue number>
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-DEP_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/dep-on-remote.ts"
-bun "$DEP_SCRIPT" "$D"; echo "exit=$?"
+DEP_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/dep-on-remote.py"
+python3 "$DEP_SCRIPT" "$D"; echo "exit=$?"
 # exit 0  "MERGED: #D PR #P merged into <base>"
 # exit 1  "PENDING: #D waiting on #D's PR #P to merge"
 #         "PENDING: #D #D's branch <b> pushed, no PR"
@@ -897,12 +897,12 @@ manual link). A PR that merely mentions `#D` does not.
 ```bash
 D=<dependency issue number>
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/park-issue.py"
 REASON="$(cat <<'EOF'
 waiting on #<D>'s PR #<P> to merge. Plan and WIP are committed at <tip> on <branch>. To retry once #<D>'s work is merged: clear autopilot:blocked and run `git worktree remove <worktree-path> && git branch -D <branch>`
 EOF
 )"
-bun "$PARK_SCRIPT" "$N" "$REASON" --title "🔗 **Waiting on #$D**"
+python3 "$PARK_SCRIPT" "$N" "$REASON" --title "🔗 **Waiting on #$D**"
 gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
 ```
 
@@ -938,7 +938,7 @@ Run `/speckit-implement`. Then, because you're unattended:
     its tools resolve.
   - **iOS / Swift (any other `KIND`).** Build, tests, lint, the constitution audit,
     and any preset scanner must pass. Use the `KIND`, scheme and `$DEST` resolved in
-    Preflight step 6 (re-run `sim-destination.ts` in this shell; each bash call is
+    Preflight step 6 (re-run `sim-destination.py` in this shell; each bash call is
     its own shell). If Preflight recorded the project's own iOS test entry point,
     it replaces only the `xcodebuild test` line below, run with exactly one
     destination as recorded (its own pin as is, or `$DEST` passed the way it takes
@@ -990,7 +990,7 @@ git merge-base --is-ancestor "origin/$BASE" HEAD && echo "BASE: current" || echo
 ```
 On `BASE: moved`, **commit first, then rebase**. Commit outstanding work by path, never
 `git add -A`. If only `commit_exclude` paths are still dirty (a graph rebuild), drop them
-with `bun "$PROJECT_DIR/.specify/extensions/git/scripts/ts/scrub-commit-exclude.ts" --repo .`.
+with `python3 "$PROJECT_DIR/.specify/extensions/git/scripts/py/scrub-commit-exclude.py" --repo .`.
 `git status --porcelain --untracked-files=all` must then print nothing. Only then run
 `git rebase "origin/$BASE"`, resolve any conflicts, and **re-run the gates** before
 going on. Never use `--autostash`: a conflict while it re-applies the stash leaves
@@ -1074,12 +1074,12 @@ ready PR.** Workflows that skip drafts report `SKIPPED` while it is a draft. And
 moment to register:
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-GATE="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/merge-gate.ts"
+GATE="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/merge-gate.py"
 READY_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 gh pr ready "$PR"
 sleep 30
 gh pr checks "$PR" --watch --fail-fast
-bun "$GATE" "$N" "$PR" --ready-at "$READY_AT"
+python3 "$GATE" "$N" "$PR" --ready-at "$READY_AT"
 # => MERGE: ok | DRAFT: <reason> | UNKNOWN: <reason>
 ```
 The gate checks the mechanical half:
@@ -1121,7 +1121,7 @@ the user only when continuing would be reckless or is impossible:
 - **Fix target in a DIFFERENT git repo** — the target resolves inside a real
   repository that is not the one this run is bound to. Opening a PR there would put
   the work outside the repo whose backlog, schedule, and checkout this run owns, and
-  would leave the issue open behind it (issue #34). `check-target-repo.ts` decides
+  would leave the issue open behind it (issue #34). `check-target-repo.py` decides
   this; see [Step 1.5](#step-15--confirm-the-fix-belongs-in-this-repo). Park it and
   name the correct repo so a human can move the issue. *Durable.*
 - **Not a speckit repo** — no `.specify/`. (Happens before any claim; nothing to
@@ -1146,7 +1146,7 @@ the user only when continuing would be reckless or is impossible:
   from an **earlier run** reporting the *same* gate failing the same way, that's not
   flakiness, it's a standing blocker: treat it as durable.
 - **Dependency not merged**: the spec or plan builds on another open issue's work,
-  and `dep-on-remote.ts` says `PENDING` (a linked PR is open, or a branch is pushed
+  and `dep-on-remote.py` says `PENDING` (a linked PR is open, or a branch is pushed
   with no PR) or `NOT_ON_REMOTE`. Only `MERGED` goes on. See
   [the dependency check](#builds-on-another-open-issue-its-work-must-be-merged-first).
   *Durable*, and so is its `UNKNOWN` answer.
@@ -1159,38 +1159,38 @@ issue #32 re-pick a single issue in **10 consecutive sessions**.
 **Always** remove a claim you won — a stuck claim on a dead run would block the
 issue forever. The one exception is a Step 1 claim that printed `YIELD:` or
 `FAILED:`: that label is not yours (or not known to be), so leave it in place.
-Under `autopilot-run.ts` the same rule holds for its exit-handler safety net,
-which unclaims only an issue `claim-issue.ts` recorded as this run's `CLAIMED:`.
+Under `autopilot-run.py` the same rule holds for its exit-handler safety net,
+which unclaims only an issue `claim-issue.py` recorded as this run's `CLAIMED:`.
 ```bash
 gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
 ```
 
 **Additionally, for a stop marked *Durable* above**, record the blocker where the
 next run's preflight will actually see it. Removing the claim alone writes *no*
-durable state, so `preflight-issues.ts` sees a clean, unlabeled, eligible issue on
+durable state, so `preflight-issues.py` sees a clean, unlabeled, eligible issue on
 the very next tick and picks it again — forever. `autopilot:blocked` is in that
 script's `BLOCK` set, so this is the one write that ends the loop:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/park-issue.py"
 REASON="$(cat <<'EOF'
 <ONE-LINE reason, self-contained, no leading formatting>
 EOF
 )"
-bun "$PARK_SCRIPT" "$N" "$REASON"
+python3 "$PARK_SCRIPT" "$N" "$REASON"
 ```
 
 The quoted heredoc keeps the reason literal. Inline in double quotes, a backticked
 path in it would run as a command and a `$` would expand.
 
-`park-issue.ts` is the single writer of the label and the `AUTOPILOT-BLOCKED:`
+`park-issue.py` is the single writer of the label and the `AUTOPILOT-BLOCKED:`
 sentinel — the unattended wrapper writes the same park through it — so the strings
-the reader (`preflight-issues.ts`) greps for can never drift between two
+the reader (`preflight-issues.py`) greps for can never drift between two
 hand-rolled copies. It creates the label if missing, posts the comment, applies the
 label, and no-ops when the issue is already parked.
 
-The `AUTOPILOT-BLOCKED:` marker is not decoration — `preflight-issues.ts`'s
+The `AUTOPILOT-BLOCKED:` marker is not decoration — `preflight-issues.py`'s
 `blocked_reason()` greps the issue's comments for that exact string (newest
 match wins) and replays the text after it when a human explicitly re-runs
 `/speckit-autopilot-run N`. So write **one** line there that stands alone out of
@@ -1222,7 +1222,7 @@ decision, so it is the only comment for this stop. It replaces the "post what yo
 found" comment and the narrative paragraph the general rules above ask for.
 
 **First, keep the work and leave a way out.** A leftover `NNN-slug` branch or
-worktree makes `preflight-issues.ts` skip the issue as in progress on every tick,
+worktree makes `preflight-issues.py` skip the issue as in progress on every tick,
 even after the owner clears `autopilot:blocked`, and Step 2.0 never resumes one. So:
 
 1. If Step 2 already created the worktree, commit the run's own changes on the
@@ -1240,17 +1240,17 @@ there run as command substitution and `$` expands, so `$20/mo` turns into `0/mo`
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/park-issue.ts"
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/park-issue.py"
 REASON="$(cat <<'EOF'
 owner decision: <the question>? Recommend (b) <option>, because <why>. Options: (a) <option>; (b) <option>; (c) <option>. WIP is committed at <sha> on <branch>. To answer: reply with (a), (b) or (c), clear autopilot:blocked, and run `git worktree remove <worktree-path> && git branch -D <branch>`
 EOF
 )"
-bun "$PARK_SCRIPT" "$N" "$REASON" --title "❓ **Owner decision needed**"
+python3 "$PARK_SCRIPT" "$N" "$REASON" --title "❓ **Owner decision needed**"
 gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
 ```
 
 - **Put the question and the recommendation first.** The reason is one line, since
-  `park-issue.ts` folds newlines, and `preflight-issues.ts` replays only its first
+  `park-issue.py` folds newlines, and `preflight-issues.py` replays only its first
   160 characters when someone re-runs `/speckit-autopilot-run N`. The options go
   after them, and the owner's instructions (reply, clear the label, run the cleanup)
   go last.
@@ -1275,14 +1275,14 @@ gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
   implementation; auto-answering (with a logged rationale) keeps that value while
   removing the human wait.
 - **Claiming lives in exactly one place** — the skill body, not the wrapper. Two
-  autopilot runs collided on issue #150 partly because `autopilot-run.ts` claimed
+  autopilot runs collided on issue #150 partly because `autopilot-run.py` claimed
   the label before launching `claude -p`, so that session's own preflight could see
   its own wrapper-applied claim and misread it as a competing run. Now the wrapper
   only picks and hands off an issue number; the skill claims once, per run, so a run
   always recognizes its own claim as its own.
 - **One eligibility script, not two copies** — the explicit-issue path used to
   restate the block-label list inline and had already drifted from
-  `preflight-issues.ts` (missing `autopilot:claimed`) by the time #150 collided.
+  `preflight-issues.py` (missing `autopilot:claimed`) by the time #150 collided.
   Both paths now `exec` the same script so they can't drift again.
 - **A hard stop writes durable state, not just an unlock** — the cleanup path used
   to remove `autopilot:claimed` and nothing else. `autopilot:claimed` is a

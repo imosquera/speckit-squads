@@ -6,9 +6,9 @@ description: "Wraps the review coordinator (/speckit-review-run) to drive the da
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/ts/progress_report.ts"
-command -v bun >/dev/null || { echo "progress-report: bun not found on PATH — install bun (https://bun.sh); the dashboard writer is TypeScript run by bun" >&2; exit 1; }
-bun "$REPORT" enter review
+REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/py/progress_report.py"
+command -v python3 >/dev/null || { echo "progress-report: python3 not found on PATH — install Python 3.11+; the dashboard writer is a Python script" >&2; exit 1; }
+python3 "$REPORT" enter review
 ```
 
 As you run each specialized review pass in the core flow, update its substep on the
@@ -19,10 +19,10 @@ tracks the draft PR opening rather than a review pass):
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/ts/progress_report.ts"
-command -v bun >/dev/null || { echo "progress-report: bun not found on PATH — install bun (https://bun.sh); the dashboard writer is TypeScript run by bun" >&2; exit 1; }
-bun "$REPORT" substep code=active     # when the code pass starts
-bun "$REPORT" substep code=done       # when it returns
+REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/py/progress_report.py"
+command -v python3 >/dev/null || { echo "progress-report: python3 not found on PATH — install Python 3.11+; the dashboard writer is a Python script" >&2; exit 1; }
+python3 "$REPORT" substep code=active     # when the code pass starts
+python3 "$REPORT" substep code=done       # when it returns
 # ...and likewise for arch, comments, tests, errors, types, simplify
 ```
 
@@ -49,16 +49,16 @@ phase blocked instead.
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/ts/progress_report.ts"
-command -v bun >/dev/null || { echo "progress-report: bun not found on PATH — install bun (https://bun.sh); the dashboard writer is TypeScript run by bun" >&2; exit 1; }
+REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/py/progress_report.py"
+command -v python3 >/dev/null || { echo "progress-report: python3 not found on PATH — install Python 3.11+; the dashboard writer is a Python script" >&2; exit 1; }
 # One k=v per review pass, all seven. Each STATUS is done, skipped or blocked for THAT
 # pass in THIS run — never copy the line as written; an unfilled STATUS is a hard exit.
-bun "$REPORT" substep code=STATUS arch=STATUS comments=STATUS tests=STATUS errors=STATUS types=STATUS simplify=STATUS
-bun "$REPORT" done review --summary "<pass/fail + what was fixed; which passes were skipped, degraded or blocked>"
-# blocked instead:  bun "$REPORT" block review --reason "<what's blocking>"
+python3 "$REPORT" substep code=STATUS arch=STATUS comments=STATUS tests=STATUS errors=STATUS types=STATUS simplify=STATUS
+python3 "$REPORT" done review --summary "<pass/fail + what was fixed; which passes were skipped, degraded or blocked>"
+# blocked instead:  python3 "$REPORT" block review --reason "<what's blocking>"
 ```
 
 The `pr` substep tracks the PR itself; when the PR is opened by a later
 step (e.g. autopilot's draft-PR step or `/speckit-git-pr`), mark it there with
-`bun "$REPORT" substep pr=done`. When all five phases read `done`, the dashboard
+`python3 "$REPORT" substep pr=done`. When all five phases read `done`, the dashboard
 auto-renders the card as complete.

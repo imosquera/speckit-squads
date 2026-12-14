@@ -58,7 +58,7 @@ the section boundary above stays unambiguous.
 
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   bun "$PROJECT_DIR/.specify/presets/library-research-ios/scripts/ts/jev.ts" applies-library --plan "$SPECIFY_FEATURE_DIRECTORY/plan.md"
+   python3 "$PROJECT_DIR/.specify/presets/library-research-ios/scripts/py/jev.py" applies-library --plan "$SPECIFY_FEATURE_DIRECTORY/plan.md"
    ```
 
    The question is platform-agnostic, so read its answer as an upper bound:

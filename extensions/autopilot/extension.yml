@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: autopilot
   name: "Issue Backlog Autopilot"
-  version: "0.7.0"
+  version: "0.9.0"
   description: "Take the highest-priority eligible open GitHub issue from backlog to a reviewed draft PR by driving the full speckit pipeline unattended (specify → clarify → plan → tasks → implement → review), auto-answering clarify questions, gating on the project's own build/test commands (web/Node/Python typecheck, tests, lint; or xcodebuild against an iOS Simulator / swift build/test for an iOS/Swift repo), and posting progress to the issue at every stage."
   author: imosquera
   license: MIT
@@ -33,6 +33,20 @@ provides:
     - name: post-install
       file: scripts/py/post-install.py
       executable: true
+    - name: claim-issue
+      file: scripts/py/claim-issue.py
+      executable: true
+      command: speckit.autopilot.run
+    - name: selftest-claim-issue
+      file: scripts/py/selftest-claim-issue.py
+      executable: true
+    - name: install-stamp
+      file: scripts/py/install-stamp.py
+      executable: true
+      command: speckit.autopilot.run
+    - name: selftest-install-stamp
+      file: scripts/py/selftest-install-stamp.py
+      executable: true
     - name: autopilot-schedule
       file: scripts/py/autopilot-schedule.py
       executable: true
@@ -58,6 +72,13 @@ provides:
       file: scripts/py/park-issue.py
       executable: true
       command: speckit.autopilot.run
+    - name: dep-on-remote
+      file: scripts/py/dep-on-remote.py
+      executable: true
+      command: speckit.autopilot.run
+    - name: selftest-dep-on-remote
+      file: scripts/py/selftest-dep-on-remote.py
+      executable: true
     - name: check-target-repo
       file: scripts/py/check-target-repo.py
       executable: true

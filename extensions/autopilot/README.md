@@ -52,7 +52,7 @@ things and are cleaned up by different actors.
 
 | Label | Lifetime | Written by | Cleared by |
 |---|---|---|---|
-| `autopilot:claimed` | **transient** — one run | the skill body, once, at Step 1 | the skill on every exit path; `autopilot-run.py`'s exit handler as a safety net if the session dies ungracefully |
+| `autopilot:claimed` | **transient** — one run | the skill body, once, at Step 1, via `claim-issue.py` | the skill on every exit path; `autopilot-run.py`'s exit handler as a safety net if the session dies ungracefully — only for an issue `claim-issue.py` recorded as this run's claim, never one the run yielded on |
 | `autopilot:blocked` | **durable** — until the blocker is fixed | the skill body, on a hard non-recoverable stop | **a human**, deliberately |
 
 Both are in `preflight-issues.py`'s `BLOCK` set, so a labelled issue is skipped by
@@ -74,6 +74,19 @@ comment wins) so an explicit `/speckit-autopilot-run N` on a parked issue prints
 `SKIP: #N blocked — <reason>` instead of silently repeating the cycle. Nothing
 automatic ever removes `autopilot:blocked` — clearing it is the human signal that
 the blocker is actually resolved.
+
+A decision only the owner can make is parked the same way when the run is
+unattended (`SPECKIT_AUTOPILOT_UNATTENDED=1`). An example is whether user-typed
+text may go to a third-party API without a consent step. The run never asks in
+chat. If it already has a worktree, it commits its work on the feature branch first
+and leaves the branch alone: a leftover branch or worktree keeps the issue skipped as
+in progress even with the label gone. It then writes one reason line through
+`park-issue.py`: the question, a recommendation, the options, and what to do. The
+owner replies with an option, clears `autopilot:blocked`, and runs the
+`git worktree remove … && git branch -D …` command from that line. The run removes
+`autopilot:claimed` and exits. The next run reads the reply as a binding answer, or
+parks again if there is none (issue #144). Any launcher other than `autopilot-run.py`
+must export `SPECKIT_AUTOPILOT_UNATTENDED=1` for this to apply.
 
 ## One run, one repository
 
@@ -108,8 +121,9 @@ backlog and then had to unwind it (issue #48). The guard is read-only and
 deterministic; the claim is a write other runs can see, so the cheap check goes
 first. The unclaimed window that widens is closed after the write instead of by
 ordering: `gh issue edit --add-label` is not a compare-and-swap, but adding a label
-that is already there emits no `labeled` timeline event, so the claim block compares
-the newest such event before and after its own edit and yields — leaving the label
+that is already there emits no `labeled` timeline event, so `claim-issue.py` — the
+one writer of the claim, called by the skill instead of inline bash (issue #147) —
+compares the newest such event before and after its own edit and yields — leaving the label
 in place, since it is the other run's — when they match. Beneath that, the
 single-flight lock still serializes this machine's ticks and Step 2.0's liveness
 re-check still closes the residual window.
@@ -255,7 +269,14 @@ SKIP: #182 delivered — https://github.com/imosquera/dotskills/pull/3 (merged)
 
 - **Merged beats open**, so the message names the PR that actually shipped rather
   than whichever was linked first.
-- **Closed-unmerged never counts** — abandoned work must not park an issue forever.
+- **Closed-unmerged never counts** as delivery — abandoned work must not park an
+  issue forever. It is surfaced instead: the picked issue's closed, unmerged PRs —
+  linked by URL in the thread or by `Closes #N` (one GraphQL call for the pick) —
+  follow the verdict as `PRIOR: <n> <url> closed-unmerged head=<branch>: <closing
+  note>`. The note is the comment the PR was closed with (bot comments and `<!-- …
+  -->` markup skipped, ≤400 chars); a failed lookup prints `PRIOR: <n> unknown — …`.
+  The run must say why its attempt differs and never reuse a taken branch name
+  (issue #140).
 - **Draft is reported, not decisive**: an open draft still means someone is on it,
   matching the "existence alone means skip" rule the local checks already follow.
 - **Unresolvable links are ignored** (private repo, deleted PR), so a token that
@@ -289,6 +310,45 @@ is already parked, so a re-park adds no duplicate comment.
 
 Parking is not closing: a linked PR is strong evidence, not proof that it resolves
 the issue, and that call is a human's.
+
+## Building on another issue's work (`dep-on-remote.py`)
+
+A `Blocked by: #N` line keeps an issue out of the pick until `#N` closes. A plan can
+still say to build on an open sibling's work, and that work may exist only in
+another session's worktree. One run in that spot polled for about an hour, then
+copied the sibling's work-in-progress files into its own branch. After both merged,
+the sibling needed a rebase to drop the duplicates (issue #143).
+
+Pushed is not enough either. Building on a sibling's open PR or pushed branch
+carries its unreviewed commits into this PR, and the sibling's own squash or
+force-push leaves the same duplicates behind. **A run goes on only once the
+dependency's work is merged into the base branch.**
+
+So at plan time (before implementing, on the fast and `tooling`/`p3` paths) the
+skill asks `dep-on-remote.py <D>` where `#D`'s work is:
+
+```
+MERGED: #125 PR #153 merged into main               exit 0  go on, after syncing with a fresh origin/<base>
+PENDING: #147 waiting on #147's PR #161 to merge    exit 1  park
+PENDING: #D #D's branch <b> pushed, no PR           exit 1  park
+NOT_ON_REMOTE: #D blocked on #D: not on the remote  exit 1  park
+UNKNOWN: #D <why>                                   exit 2  park (a leftover worktree would block silently)
+```
+
+A PR is `#D`'s only when GitHub links it to the issue (`closedByPullRequestsReferences`:
+a closing keyword or a manual link). A PR that merely mentions `#D` is not, so this
+does no text search at all. A merged PR counts only when it merged into the default
+branch. A pushed branch whose name has a `/`-segment starting `D-` or `DDD-` makes
+`#D` `PENDING`, unless it is the head of a closed, unmerged linked PR. A fork PR's
+head name is ignored.
+
+A park commits the run's WIP on its own branch without pushing it. The reason, passed
+through a quoted heredoc, names the tip commit and the exact
+`git worktree remove … && git branch -D …` cleanup. A leftover branch would
+otherwise keep preflight skipping the issue even after `autopilot:blocked` is
+cleared. The skill never builds on, merges, rebases onto or cherry-picks another
+issue's unmerged branch. It never copies files out of another worktree, and never
+waits for a sibling.
 
 ## Binding a worktree to an existing issue
 
@@ -337,6 +397,14 @@ you run `install` — it's strictly opt-in.
 specify extension add --dev /path/to/speckit-squads/extensions/autopilot
 # or, for the whole repo:  /path/to/speckit-squads/install.py <project>
 ```
+
+Installs are copies. `install.py` stamps the project with the source commit
+(`.specify/speckit-squads-install.json`), and preflight step 8 runs
+`scripts/py/install-stamp.py` to say once when that copy is behind, with the
+`install.py --force` command to refresh it and the `#N:` changes it is missing (issue #146).
+It compares against the source's default branch, not its checkout, and only the pathless
+`summary:` line goes into issue comments.
+Run it by hand any time: `python3 .specify/extensions/autopilot/scripts/py/install-stamp.py`.
 
 ## Optional: name each session after its issue (SessionStart hook)
 

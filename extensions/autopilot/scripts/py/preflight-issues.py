@@ -45,8 +45,10 @@ started 35 seconds after the delivering run finished.
 The scan reads the issue's own thread — body plus comments, the same fetch
 `blocked_reason()` already pays for — pulls every `github.com/<owner>/<repo>/pull/<n>`
 URL out of it, and resolves each with `gh pr view --repo`. A **merged** PR wins over
-a merely open one; a **closed, unmerged** PR is ignored, since abandoned work must
-not park an issue forever. Draft status is reported but does not change the verdict:
+a merely open one; a **closed, unmerged** PR never parks, since abandoned work must
+not park an issue forever — but it is surfaced as a `PRIOR:` line (issue #140), so
+a run does not repeat a fix that was already tried and closed. Draft status is
+reported but does not change the verdict:
 an open draft still means someone is on it, matching the "existence alone means skip"
 rule below.
 
@@ -125,6 +127,7 @@ Output format (callers read the first word to decide):
 
 Plus, after the verdict line, zero or more machine-readable follow-ups:
   DELIVERED: 42 https://github.com/o/r/pull/3 (merged)
+  PRIOR: 42 https://github.com/o/r/pull/9 closed-unmerged head=042-fix-thing: <last comment>
   RESUME: 42 082-fix-thing /path/to/worktree
   CLEAN: 42 git worktree remove /path/to/worktree && git branch -D 082-fix-thing
 
@@ -208,6 +211,47 @@ _CONTINUATION_STOP_RE = re.compile(
 # absent on purpose — a closed, unmerged PR is abandoned work, and treating it
 # as delivery would park the issue permanently on a dead end.
 DELIVERED_STATES = ("MERGED", "OPEN")
+
+# …but a closed, unmerged PR is not *nothing* either. Ignoring it outright let
+# a run re-implement a fix that an earlier PR had already measured and closed
+# with "this didn't help" — the issue body still prescribed that approach — and
+# re-push the old branch name (issue #140). So CLOSED still never parks, but it
+# is surfaced: `PRIOR: <n> <url> closed-unmerged head=<branch>: <closing note>`
+# after the verdict, for the picked issue only.
+#
+# "Linked" means both kinds of link. The thread's PR URLs (the cross-repo scan)
+# catch autopilot's own Step 9 comment, but a PR that says `Closes #N` in its
+# body leaves only a timeline event — no URL — and that is how this repo links
+# every PR. So the pick also asks GitHub for the issue's closing references
+# (one GraphQL call, the same query shape the merge gate uses), unioned with
+# the URL scan by URL. A failed call is not "no prior attempts": it prints
+# `PRIOR: <n> unknown — …` so the run knows the list may be incomplete.
+CLOSING_REFS_QUERY = (
+    "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){"
+    "closedByPullRequestsReferences(first:20, includeClosedPrs:true){nodes{number url state merged headRefName closedAt}}}}}")
+
+# The note is the comment the PR was closed with, not merely its last one: in
+# this repo every PR ends in a review bot's summary (`<!-- codex-… -->` markup,
+# author association NONE) or autopilot's own post-PR findings comment. So
+# HTML comments are stripped, NONE-association authors (bots, outsiders) are
+# skipped, and only a comment from shortly before the close (or just after —
+# clocks and `gh pr close --comment` ordering) counts. Capped at
+# PRIOR_NOTE_MAX; the run reads the full thread when it is cut or missing.
+PRIOR_NOTE_MAX = 400
+CLOSE_WINDOW_SEC = 15 * 60
+CLOSE_SKEW_SEC = 2 * 60
+PR_VIEW_FIELDS = "state,isDraft,url,headRefName,closedAt,comments"
+
+# issue number -> [(url, head branch, closing note), …] for its closed, unmerged
+# linked PRs, filled by `delivered_by()`.
+_PRIOR_CACHE = {}
+
+# JavaScript's `\s` (the TypeScript twin splits the note on it), which is not
+# Python's: no \x1c-\x1f or \x85, but U+FEFF.
+_JS_WS_RE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+_CLOSING_URL_RE = re.compile(
+    r"https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)")
 
 # Bound on how many linked PRs one issue thread is worth resolving. A chatty
 # thread can accumulate many links; the delivering PR is effectively never the
@@ -828,19 +872,25 @@ def delivered_by(n):
     private repo the token cannot read, a deleted PR), or every linked PR is
     closed-unmerged — all of which mean "no evidence of delivery", never
     "definitely not delivered".
+
+    The closed-unmerged ones it passes over are recorded for `prior_lines()`
+    (issue #140). The same `gh pr view` fetches their head branch, close time
+    and comments, so surfacing them costs no extra call here.
     """
     fallback = ""
+    prior = []
+    _PRIOR_CACHE[n] = prior
     for owner, repo, num in linked_prs(n):
-        out = sh("gh", "pr", "view", num, "--repo", f"{owner}/{repo}",
-                 "--json", "state,isDraft,url")
-        try:
-            pr = json.loads(out) if out else {}
-        except Exception:
+        pr = pr_view(owner, repo, num)
+        if pr is None:
             continue
         state = (pr.get("state") or "").upper()
+        url = str(pr.get("url") or f"https://github.com/{owner}/{repo}/pull/{num}")
+        if state == "CLOSED":
+            prior.append(prior_of(pr, url, ""))
+            continue
         if state not in DELIVERED_STATES:
             continue
-        url = pr.get("url") or f"https://github.com/{owner}/{repo}/pull/{num}"
         detail = state.lower()
         if pr.get("isDraft"):
             detail += ", draft"
@@ -848,6 +898,156 @@ def delivered_by(n):
             return f"{url} ({detail})"
         fallback = fallback or f"{url} ({detail})"
     return fallback
+
+
+def pr_view(owner, repo, num):
+    """One `gh pr view`; None when the answer was not JSON, {} when there was none."""
+    out = sh("gh", "pr", "view", num, "--repo", f"{owner}/{repo}", "--json", PR_VIEW_FIELDS)
+    try:
+        return json.loads(out) if out else {}
+    except Exception:
+        return None
+
+
+def prior_of(pr, url, head):
+    """A (url, head, note) from a `gh pr view` answer; `head` stands in when it has none."""
+    m = pr if isinstance(pr, dict) else {}
+    h = m.get("headRefName")
+    return (url, h if isinstance(h, str) and h else head,
+            closing_note(m.get("comments"), m.get("closedAt")))
+
+
+def closing_refs(n):
+    """[(owner, repo, number, head)] of every closed, unmerged PR GitHub records
+    as closing issue #N (`Closes #N` in its body), or None when the lookup
+    failed — None is "unknown", never "none". One GraphQL call against the
+    current repo.
+    """
+    rc, out = sh_rc("gh", "api", "graphql", "-F", "o={owner}", "-F", "r={repo}",
+                    "-F", f"n={n}", "-f", f"query={CLOSING_REFS_QUERY}")
+    if rc != 0:
+        return None
+    try:
+        refs = json.loads(out).get("data").get("repository").get("issue") \
+            .get("closedByPullRequestsReferences")
+        found = []
+        for node in refs.get("nodes"):
+            if str(node.get("state") or "").upper() != "CLOSED" or node.get("merged"):
+                continue
+            m = _CLOSING_URL_RE.fullmatch(str(node.get("url") or ""))
+            if m:
+                found.append((m[1], m[2], m[3], str(node.get("headRefName") or "")))
+        return found
+    except Exception:
+        return None
+
+
+# `Date.parse`'s ISO forms, as bun (JavaScriptCore) reads them: date-only is
+# UTC, a date-time with no offset is local time, `T`/`t`/space separate, the
+# fraction is cut to milliseconds, and the offset may omit its colon.
+_JS_DATE_RE = re.compile(
+    r"([+-][0-9]{6}|[0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?"
+    r"(?:[Tt ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?"
+    r"([Zz]|[+-][0-9]{2}:?[0-9]{2})?)?")
+
+
+def js_date_parse(s):
+    """Milliseconds since the epoch, or None where `Date.parse(s)` is NaN."""
+    if not isinstance(s, str):
+        return None
+    m = _JS_DATE_RE.fullmatch(s)
+    if not m:
+        return None
+    y, mo, d, hh, mi, ss, frac, tz = m.groups()
+    y, mo, d = int(y), int(mo or 1), int(d or 1)
+    hh, mi, ss = int(hh or 0), int(mi or 0), int(ss or 0)
+    ms = int((frac or "0")[:3].ljust(3, "0"))
+    if not (1 <= mo <= 12 and 1 <= d <= 31 and mi <= 59 and ss <= 59) \
+            or hh > 24 or (hh == 24 and (mi or ss or ms)):
+        return None
+    # Days from the civil date, letting a day past the month's end roll over
+    # as JavaScriptCore does (2026-02-30 is 2026-03-02).
+    yy = y - (mo <= 2)
+    era = yy // 400
+    yoe = yy - era * 400
+    doy = (153 * (mo + (-3 if mo > 2 else 9)) + 2) // 5 + d - 1
+    days = era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468
+    t = ((days * 24 + hh) * 60 + mi) * 60 + ss
+    if m[4] is not None and tz is None:
+        t = int(time.mktime((y, mo, d, hh, mi, ss, 0, 0, -1)))
+    elif tz and tz not in "Zz":
+        sign = -1 if tz[0] == "-" else 1
+        t -= sign * (int(tz[1:3]) * 3600 + int(tz[-2:]) * 60)
+    return t * 1000 + ms
+
+
+def closing_note(comments, closed_at=None):
+    """Why a closed PR was closed, as far as its thread says. Pure, so
+    `--selftest` drives it directly.
+
+    The newest comment that, once `<!-- … -->` markup is stripped, still has
+    text, whose author is not association NONE (bots, outsiders), and — when
+    `closed_at` is readable — that was posted within CLOSE_WINDOW_SEC before the
+    close (or CLOSE_SKEW_SEC after it). With no readable `closed_at` the window
+    is not applied. Whitespace is folded to one line and the result capped at
+    PRIOR_NOTE_MAX code points, ending in `…` when cut. Anything that is not a
+    list of comment objects reads as no comment rather than raising: this is
+    context for the run, never a reason to fail the preflight.
+    """
+    closed = js_date_parse(closed_at)
+    for c in reversed(comments if isinstance(comments, list) else []):
+        if not isinstance(c, dict):
+            continue
+        body = c.get("body")
+        if not isinstance(body, str) or c.get("authorAssociation") == "NONE":
+            continue
+        if closed is not None:
+            at = js_date_parse(c.get("createdAt"))
+            if at is None:
+                continue
+            before = (closed - at) / 1000
+            if before > CLOSE_WINDOW_SEC or before < -CLOSE_SKEW_SEC:
+                continue
+        flat = " ".join(w for w in _JS_WS_RE.split(_HTML_COMMENT_RE.sub(" ", body)) if w)
+        if not flat:
+            continue
+        return flat[:PRIOR_NOTE_MAX - 1] + "…" if len(flat) > PRIOR_NOTE_MAX else flat
+    return "no closing comment"
+
+
+def prior_lines(n):
+    """`PRIOR:` lines for issue #N's closed, unmerged PRs: the thread's linked
+    ones first, in link order, then any GitHub records as closing #N, deduped
+    by URL.
+
+    Empty unless `delivered_by(n)` ran, i.e. unless `--cross-repo` was passed;
+    call it for the picked issue only — it spends one GraphQL call, plus one
+    `gh pr view` per closing PR the thread did not already link. A failed
+    GraphQL call adds `PRIOR: <n> unknown — …` rather than passing for "none".
+    `head=-` when the PR's head branch could not be read.
+    """
+    scanned = _PRIOR_CACHE.get(n)
+    if scanned is None:
+        return []
+    prior = list(scanned)
+    refs = closing_refs(n)
+    unknown = refs is None
+    for owner, repo, num, head in refs or []:
+        url = f"https://github.com/{owner}/{repo}/pull/{num}"
+        if any(u.lower() == url.lower() for u, _h, _n in prior):
+            continue
+        if len(prior) >= MAX_PR_LOOKUPS:
+            unknown = True
+            break
+        pr = pr_view(owner, repo, num)
+        prior.append((url, head, "closing note unreadable") if pr is None else prior_of(pr, url, head))
+    lines = [f"PRIOR: {n} {url} closed-unmerged head={head or '-'}: {note}"
+             for url, head, note in prior]
+    if unknown:
+        why = ("closing-PR lookup (gh api graphql) failed" if refs is None
+               else f"more than {MAX_PR_LOOKUPS} closed PRs")
+        lines.append(f"PRIOR: {n} unknown — {why}; this list may be incomplete")
+    return lines
 
 
 def eligibility_reason(i, explain=False, cross_repo=False, open_numbers=frozenset()):
@@ -916,6 +1116,8 @@ def validate_one(issues, target, cross_repo=False, headless=None):
     # No rank tag here: an explicitly requested issue is worked regardless of
     # where it would have sorted, and printing a rank would suggest otherwise.
     print(f'PICK: #{target} "{title}" (explicit)')
+    for line in prior_lines(target):
+        print(line)
 
 
 def auto_pick(issues, cross_repo=False):
@@ -1007,6 +1209,10 @@ def auto_pick(issues, cross_repo=False):
     # After the verdict, never before it: the first line is the caller's contract.
     for n, pr in delivered:
         print(f"DELIVERED: {n} {pr}")
+    # Only the pick's: a skipped candidate's dead ends are nobody's context.
+    if pick is not None:
+        for line in prior_lines(pick["number"]):
+            print(line)
 
 
 def main():
@@ -1326,6 +1532,175 @@ def selftest():
         assert live.startswith("SKIP: #237 in-progress:237-contacts (live — "), live
     finally:
         globals()["liveness"], globals()["locate"] = real_liveness, real_locate
+
+    # Issue #140: a closed, unmerged PR never parks, but it is surfaced with the
+    # note it was closed on, after the verdict, so a run cannot repeat it blind.
+    def note(*bodies):
+        return closing_note([{"body": body} for body in bodies])
+
+    assert note("first try", "Closed: p95 unchanged,\n\n  reverting.") == "Closed: p95 unchanged, reverting."
+    # The LAST non-empty comment wins; blank and non-string bodies are skipped.
+    assert note("Closed: didn't help", "   ", None) == "Closed: didn't help"
+    assert note() == "no closing comment"
+    for bad in (None, "x", {}, [1, "x"]):
+        assert closing_note(bad) == "no closing comment", bad
+    long = note("é" * (PRIOR_NOTE_MAX + 5))
+    assert len(long) == PRIOR_NOTE_MAX and long.endswith("…"), long
+    assert note("é" * PRIOR_NOTE_MAX) == "é" * PRIOR_NOTE_MAX
+    # HTML-comment markup is not a note — the codex review summary is nothing
+    # else — and an unterminated `<!--` runs to the end of the body.
+    assert note("Closing: no change.", "<!-- codex-pull-request-review-summary -->\n"
+                "<!-- codex-review-state:v1 {\"a\":1} -->") == "Closing: no change."
+    assert note("<!-- marker --> Closing: no change. <!-- trailing state") == "Closing: no change."
+
+    # Association NONE (bots, outsiders) never supplies the note.
+    def cmt(body, createdAt, authorAssociation="OWNER"):
+        return {"body": body, "createdAt": createdAt, "authorAssociation": authorAssociation}
+
+    assert closing_note([cmt("Closing: measured, no change.", "2026-12-01T10:00:00Z"),
+                         cmt("**Codex review** looks fine", "2026-12-01T10:01:00Z", "NONE")]) \
+        == "Closing: measured, no change."
+    # With `closedAt`, only a comment from shortly before the close counts: the
+    # findings comment autopilot posts right after opening the PR, hours before a
+    # human closed it, is not why it was closed.
+    CLOSED_AT = "2026-12-01T12:00:00Z"
+    thread = [cmt("Delta review findings: none", "2026-12-01T09:00:00Z"),
+              cmt("Measured: p95 unchanged. Closing.", "2026-12-01T11:59:30Z"),
+              cmt("<!-- codex-pull-request-review-summary -->", "2026-12-01T11:59:50Z", "NONE")]
+    assert closing_note(thread, CLOSED_AT) == "Measured: p95 unchanged. Closing.", closing_note(thread, CLOSED_AT)
+    assert closing_note(thread[:1], CLOSED_AT) == "no closing comment"
+    # `gh pr close --comment` can land a moment after the close itself…
+    assert closing_note([cmt("Closing: superseded by #12", "2026-12-01T12:01:00Z")], CLOSED_AT) \
+        == "Closing: superseded by #12"
+    # …but a later remark is not the closing reason, nor is an undated comment.
+    assert closing_note([cmt("reopening later?", "2026-12-02T12:00:00Z")], CLOSED_AT) == "no closing comment"
+    assert closing_note([{"body": "undated", "authorAssociation": "OWNER"}], CLOSED_AT) == "no closing comment"
+    # `Date.parse`'s reading of the ISO forms (checked against bun).
+    for s, ms in (("2026-12-01T12:00:00Z", 1796126400000), ("2026-12-01T12:00:00.123456Z", 1796126400123),
+                  ("2026-12-01T12:00Z", 1796126400000), ("2026-12-01T12:00:00+01:00", 1796122800000),
+                  ("2026-12-01T12:00:00+0100", 1796122800000), ("2026-12-01", 1796083200000),
+                  ("2026", 1767225600000), ("2026-12-01 12:00:00z", 1796126400000),
+                  ("+002026-12-01T12:00:00Z", 1796126400000), ("2026-12-01T24:00:00Z", 1796169600000),
+                  ("2026-02-30T00:00:00Z", 1772409600000)):
+        assert js_date_parse(s) == ms, (s, js_date_parse(s))
+    for s in ("", "x", " 2026-12-01T12:00:00Z", "2026-12-01T12:00:60Z", "2026-13-01T00:00:00Z",
+              "2026-12-01T12:00:00.Z", "٢٠٢٦-12-01", None, 5):
+        assert js_date_parse(s) is None, s
+
+    # `delivered_by`, `prior_lines` and the verdicts, against stand-ins for
+    # `gh issue view`, `gh pr view` and the closing-references GraphQL call.
+    # PR 9 is the failed fix; PR 10 is open (delivers); PR 11 is a closed PR with
+    # no readable head or comments; PR 12 is linked only by `Closes #N`.
+    PRS = {
+        "9": {"state": "CLOSED", "url": "https://github.com/o/r/pull/9", "headRefName": "140-cache-it",
+              "comments": [{"body": "Measured it: no change.\nClosing."}]},
+        "10": {"state": "OPEN", "url": "https://github.com/o/r/pull/10", "isDraft": False},
+        "11": {"state": "CLOSED"},
+        "12": {"state": "CLOSED", "url": "https://github.com/o/r/pull/12", "headRefName": "140-retry",
+               "closedAt": CLOSED_AT, "comments": thread},
+    }
+    T = {9140: "Tried https://github.com/o/r/pull/9 and https://github.com/o/r/pull/11",
+         9141: "See https://github.com/o/r/pull/9 then https://github.com/o/r/pull/10"}
+
+    def gh_stub(*a):
+        if a[1] == "issue":
+            return json.dumps({"body": T.get(int(a[3]), ""), "comments": []})
+        if a[1] == "pr":
+            assert list(a[-2:]) == ["--json", PR_VIEW_FIELDS], a
+            return json.dumps(PRS.get(a[3], {}))
+        return ""
+
+    def node(number, state, merged=False, headRefName=""):
+        return {"number": number, "url": f"https://github.com/o/r/pull/{number}", "state": state,
+                "merged": merged, "headRefName": headRefName}
+
+    gql = []
+
+    def graphql(*nodes):
+        def fake(*a):
+            gql.append(list(a))
+            return 0, json.dumps({"data": {"repository": {"issue": {
+                "closedByPullRequestsReferences": {"nodes": list(nodes)}}}}})
+        return fake
+
+    def reset():
+        for k in T:
+            _THREAD_CACHE.pop(k, None)
+            _PRIOR_CACHE.pop(k, None)
+
+    real_sh, real_liveness = sh, liveness
+    try:
+        globals()["sh"] = gh_stub
+        globals()["sh_rc"] = graphql()
+        globals()["liveness"] = lambda n: ("", "", "")
+        reset()
+        # Not asked for (no --cross-repo), nothing is fetched or surfaced.
+        assert prior_lines(9140) == []
+        # Closed-unmerged still never counts as delivery…
+        assert delivered_by(9140) == ""
+        # …but is recorded, in link order, with `-` for an unreadable head.
+        assert prior_lines(9140) == [
+            "PRIOR: 9140 https://github.com/o/r/pull/9 closed-unmerged head=140-cache-it: Measured it: no change. Closing.",
+            "PRIOR: 9140 https://github.com/o/r/pull/11 closed-unmerged head=-: no closing comment",
+        ], prior_lines(9140)
+        # The GraphQL query is the merge gate's shape, against this issue.
+        q = gql[-1]
+        assert q[:3] == ["gh", "api", "graphql"] and "n=9140" in q \
+            and f"query={CLOSING_REFS_QUERY}" in q, q
+        assert "closedByPullRequestsReferences(first:20, includeClosedPrs:true)" in CLOSING_REFS_QUERY
+        # `Closes #N` linkage: PR 12 is added (with its real closing note), PR 9 is
+        # deduped by URL, merged and open references are not prior attempts.
+        globals()["sh_rc"] = graphql(node(9, "CLOSED", False, "140-cache-it"), node(12, "CLOSED", False, "140-retry"),
+                                     node(13, "MERGED", True), node(14, "OPEN"))
+        both = prior_lines(9140)
+        assert len(both) == 3 and len([l for l in both if "/pull/9 " in l]) == 1, both
+        assert both[2] == "PRIOR: 9140 https://github.com/o/r/pull/12 closed-unmerged head=140-retry: " \
+            "Measured: p95 unchanged. Closing.", both
+        # A failed lookup is "unknown", never "none".
+        for fail in (lambda *a: (1, ""), lambda *a: (0, "not json"), lambda *a: (0, '{"data":null}')):
+            globals()["sh_rc"] = fail
+            lines = prior_lines(9140)
+            assert len(lines) == 3 and lines[2].startswith("PRIOR: 9140 unknown — ") \
+                and "may be incomplete" in lines[2], lines
+        globals()["sh_rc"] = graphql()
+        # An open PR still delivers, and the closed one before it is still recorded.
+        assert delivered_by(9141) == "https://github.com/o/r/pull/10 (open)"
+        assert len(prior_lines(9141)) == 1
+
+        # Explicit path: the verdict stays the FIRST line, so `head -1` readers and
+        # `autopilot-run.py`'s `#([0-9]+)` parse are unchanged, and no PRIOR line can
+        # be mistaken for a DELIVERED park request.
+        reset()
+
+        def mk(number):
+            return {"number": number, "title": "speed it up", "body": "do it", "labels": []}
+
+        picked = _capture(validate_one, [mk(9140)], 9140, True, True).rstrip().split("\n")
+        assert picked[0] == 'PICK: #9140 "speed it up" (explicit)', picked
+        assert re.search(r"#([0-9]+)", picked[0])[1] == "9140", picked
+        assert all(l.startswith("PRIOR: 9140 ") for l in picked[1:]) and len(picked) == 3, picked
+        # Without --cross-repo nothing is fetched and nothing is surfaced.
+        reset()
+        calls = len(gql)
+        assert _capture(validate_one, [mk(9140)], 9140, False, True) == 'PICK: #9140 "speed it up" (explicit)\n'
+        assert len(gql) == calls, "no GraphQL call without --cross-repo"
+        # A delivered issue is SKIPped and DELIVERED — its dead ends are not context.
+        reset()
+        skipped = _capture(validate_one, [mk(9141)], 9141, True, True)
+        assert skipped.startswith("SKIP: #9141 delivered — ") and "PRIOR:" not in skipped, skipped
+        assert len(gql) == calls, "no GraphQL call for a SKIP"
+
+        # Auto-pick: the delivered candidate is parked and the next one picked; only
+        # the pick's PRIOR lines follow, after the DELIVERED ones.
+        reset()
+        auto = _capture(auto_pick, [mk(9141), mk(9140)], True).rstrip().split("\n")
+        assert auto[0].startswith('PICK: #9140 "speed it up"'), auto
+        assert auto[1] == "DELIVERED: 9141 https://github.com/o/r/pull/10 (open)", auto
+        assert all(l.startswith("PRIOR: 9140 ") for l in auto[2:]) and len(auto) == 4, auto
+        assert len(gql) == calls + 1, "one GraphQL call, for the pick only"
+    finally:
+        globals()["sh"], globals()["sh_rc"], globals()["liveness"] = real_sh, real_sh_rc, real_liveness
+        reset()
 
     print("OK: preflight-issues selftest")
 

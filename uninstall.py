@@ -17,6 +17,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO_DIR, "scripts"))
 from manifest import KINDS, manifests  # noqa: E402
 
+sys.path.insert(0, os.path.join(REPO_DIR, "extensions/autopilot/scripts/py"))
+from install_stamp import STAMP  # noqa: E402
+
 # Child processes share our stdout; keep our own lines in order with theirs.
 sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -69,5 +72,13 @@ for f in (".specify/extensions/AGENTS.md", ".specify/scripts/bash/README.md"):
     except FileNotFoundError:
         pass
     print(f"==> removed {f}")
+
+# install.py's source-commit stamp (issue #146) describes items that are now gone.
+if os.path.exists(STAMP):
+    try:
+        os.remove(STAMP)
+    except FileNotFoundError:
+        pass
+    print(f"==> removed {STAMP}")
 
 print(f"\nDone. Uninstalled from: {PROJECT_DIR}")

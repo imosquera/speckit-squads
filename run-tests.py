@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every test-*.py, every selftest-*.py and sim-destination.py --selftest; stop at the first failure."""
+"""Run every test-*.py, every selftest-*.py, sim-destination.py --selftest and preflight-issues.py --selftest; stop at the first failure."""
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +13,7 @@ runs += [[f] for d in ("scripts", "extensions", "presets") for f in sorted((ROOT
 sim = ROOT / "extensions/autopilot/scripts/py/sim-destination.py"
 if sim.is_file():
     runs.append([sim, "--selftest"])
+runs.append([ROOT / "extensions/autopilot/scripts/py/preflight-issues.py", "--selftest"])
 
 for run in runs:
     label = " ".join([str(run[0].relative_to(ROOT)), *run[1:]])

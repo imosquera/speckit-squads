@@ -12,6 +12,7 @@ if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never c
     sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
 import atexit
 import hashlib
+import importlib.util
 import os
 import re
 import shutil
@@ -28,6 +29,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True  # never litter __pycache__ beside an installed copy
 sys.path.insert(0, HERE)
 from autopilot_schedule import LOGIN_COMMENT_DAYS, claude_login_warning, oauth_token, slug_for  # noqa: E402
+
+# claim-issue.py is a CLI with a kebab-case name, so it is loaded by path.
+_claim_spec = importlib.util.spec_from_file_location("claim_issue", os.path.join(HERE, "claim-issue.py"))
+_claim = importlib.util.module_from_spec(_claim_spec)
+_claim_spec.loader.exec_module(_claim)
+CLAIM_FILE_ENV, claim_to_release = _claim.CLAIM_FILE_ENV, _claim.claim_to_release
 
 DECODER = os.path.join(HERE, "stream-decode.py")
 PREFLIGHT = os.path.join(HERE, "preflight-issues.py")
@@ -104,19 +111,42 @@ def main():
         sys.exit(0)
 
     picked = {"issue": ""}
+    # claim-issue.py writes the issue number here only when THIS run claimed it.
+    claim_file = f"{lock}.claim"
+
+    def rm_claim_file():
+        try:
+            os.remove(claim_file)
+        except FileNotFoundError:
+            pass  # rmSync force: a missing file is fine
+
+    rm_claim_file()
 
     # Runs on every exit. Removing `autopilot:claimed` is a safety net for a session
-    # that died before its own cleanup; `autopilot:blocked` is never touched here.
+    # that died before its own cleanup, and only for a claim the session recorded as
+    # its own: a run that yielded must not strip the winner's label (issue #147).
+    # `autopilot:blocked` is never touched here.
     # A second signal must not cut it short (bun's spawnSync defers it): a killed
     # `gh` leaves the claim, and a skipped rmdir wedges every later tick on the lock.
     def cleanup():
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, lambda *_: None)  # not SIG_IGN: gh would inherit that
         try:
-            if picked["issue"]:
-                spawn(["gh", "issue", "edit", picked["issue"], "--remove-label", "autopilot:claimed"],
+            recorded = None
+            try:
+                with open(claim_file, encoding="utf-8", errors="replace") as f:
+                    recorded = f.read()
+            except OSError:
+                pass  # never claimed
+            claimed = claim_to_release(recorded)
+            if claimed:
+                spawn(["gh", "issue", "edit", claimed, "--remove-label", "autopilot:claimed"],
                       stderr=subprocess.DEVNULL)
         finally:
+            try:
+                rm_claim_file()
+            except OSError:
+                pass  # already gone
             try:
                 os.rmdir(lock)
             except OSError:
@@ -197,6 +227,7 @@ def main():
     # hard SKIP instead of a resume-or-clean offer (issue #60). The claude children
     # inherit it through os.environ.
     os.environ["SPECKIT_AUTOPILOT_UNATTENDED"] = "1"
+    os.environ[CLAIM_FILE_ENV] = claim_file
     picked_issue = picked["issue"]
 
     log(f"=== autopilot pass start :: {project} ===")

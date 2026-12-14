@@ -28,6 +28,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO_DIR, "scripts"))
 from manifest import KINDS, manifests, plan_python, preset_priority, select_presets  # noqa: E402
 
+sys.path.insert(0, os.path.join(REPO_DIR, "extensions/autopilot/scripts/py"))
+from install_stamp import STAMP, node_homedir, parse_stamp, stamp_text, tildify, update_stamp  # noqa: E402
+
 # Child processes share our stdout; keep our own lines in order with theirs.
 sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -142,11 +145,21 @@ def indent_err(out):
     sys.stderr.flush()
 
 
+# Items this run actually copied, counterparts it removed, and installed items it
+# left alone (key -> the flags that select them): the install stamp (issue #146)
+# records the source commit for the first, and an unknown one for the last.
+stamped = []
+unstamped = []
+kept = {}
+run_flags = [*(["--ts"] if ts_flag else []), *(["--ios"] if ios_flag else [])]
+
+
 def install_one(kind, name, src, priority=None):
     prio = [] if priority is None else ["--priority", str(priority)]
     out, rc = specify([kind, "add", "--dev", src, *prio])
     if rc == 0:
         print("  installed")
+        stamped.append(f"{kind}s/{name}")
         return True
     if "already installed" not in out:
         print("  FAILED:")
@@ -155,6 +168,7 @@ def install_one(kind, name, src, priority=None):
     if not force:
         # A --dev registration is a stale snapshot with whatever priority it had.
         print("  already installed (stale snapshot; use --force to refresh)")
+        kept[f"{kind}s/{name}"] = run_flags
         return True
     out, rc = specify([kind, "remove", name])
     if rc != 0 and not GONE.search(out):
@@ -164,6 +178,7 @@ def install_one(kind, name, src, priority=None):
     out, rc = specify([kind, "add", "--dev", src, *prio])
     if rc == 0:
         print("  reinstalled (--force refresh)")
+        stamped.append(f"{kind}s/{name}")
         return True
     print("  FAILED during re-add:")
     indent_err(out)
@@ -179,6 +194,7 @@ def remove_counterpart(other):
     out, rc = specify(["preset", "remove", other])
     if rc == 0 or GONE.search(out):
         print(f"  removed {other} (other stack's counterpart)")
+        unstamped.append(f"presets/{other}")
         return True
     print(f"  FAILED removing {other}:")
     indent_err(out)
@@ -206,6 +222,8 @@ for kind, manifest in KINDS:
     stale = [i for i in skip if os.path.isdir(os.path.join(".specify/presets", i))]
     if stale:
         print(f"  note: already installed, left as is and not refreshed: {', '.join(stale)} (pass --ts/--ios to refresh)")
+    for i in stale:
+        kept[f"presets/{i}"] = ["--ios" if i.endswith("-ios") else "--ts"]
     for i in install:
         prio = preset_priority(PRIORITY, i)
         print(f"==> preset: {i} (priority {prio})")
@@ -237,6 +255,48 @@ for kind, _ in KINDS:
 # repo's CLAUDE.md, so the command -> script index is generated into the project.
 if subprocess.run([PY, os.path.join(REPO_DIR, "scripts/gen-agent-index.py"), REPO_DIR, PROJECT_DIR]).returncode != 0:
     exit_code = 1
+
+
+# Install stamp (issue #146): which source commit each item was copied from, so the
+# autopilot preflight (install-stamp.py) can say when this project is behind. The
+# source is the main checkout, not a worktree that may be gone by the next check,
+# with $HOME as `~`: consumers commit `.specify/`.
+def git_out(args):
+    try:
+        r = subprocess.run(["git", "-C", REPO_DIR, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    except OSError:
+        return None  # no git on PATH: the install itself still worked
+    return r.stdout.decode("utf-8", "replace").rstrip("\n") if r.returncode == 0 else None
+
+
+def read_text(p):
+    try:
+        with open(p, encoding="utf-8", errors="replace", newline="") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+commit = git_out(["rev-parse", "HEAD"])
+status = git_out(["status", "--porcelain"])
+common = git_out(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+if commit and status is not None and (stamped or unstamped or kept):
+    # Node's basename/dirname: a trailing slash is ignored.
+    c = (common or "").rstrip("/")
+    source = tildify(os.path.dirname(c) if common and os.path.basename(c) == ".git" else REPO_DIR, node_homedir())
+    old = read_text(STAMP)
+    prev = parse_stamp(old) if old is not None else None
+    nxt = update_stamp(prev, source, {"commit": commit, "dirty": status != "", "flags": run_flags}, stamped, unstamped, kept)
+    text = stamp_text(nxt)
+    if text != (old or ""):
+        with open(f"{STAMP}.tmp", "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        os.replace(f"{STAMP}.tmp", STAMP)
+        unknown = sum(1 for e in nxt["items"].values() if not e["commit"])
+        print(
+            f"==> {STAMP}: {len(stamped)} item(s) at {commit[:7]}{' (source tree dirty)' if status else ''}"
+            f"{f', {unknown} with no recorded commit (--force records them)' if unknown else ''}"
+        )
 
 
 # Core /speckit-plan composes preset templates with Python + PyYAML, and nothing else

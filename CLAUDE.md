@@ -98,8 +98,8 @@ file with an indentation-only syntax error is scanned rather than rejected.
 **iOS targets don't change this.** Helper scripts for `-ios` presets and the iOS paths of
 the extensions are Python too.
 
-**Testing.** `python3 run-tests.py` runs every `test-*.py`, every `selftest-*.py` and
-`sim-destination.py --selftest`.
+**Testing.** `python3 run-tests.py` runs every `test-*.py`, every `selftest-*.py`,
+`sim-destination.py --selftest` and `preflight-issues.py --selftest`.
 
 ## Install / uninstall
 
@@ -132,7 +132,7 @@ other member of each pair, which is how a project switches. An `-ios` preset wit
 installs under `--ios`. `gen-agent-index.py` indexes only
 installed items. Extensions are not twinned; one copy serves every stack.
 
-Every install uses `specify ... add --dev <repo-path>`. **`--dev` records this repo as the install source; it does not symlink.** Verified in the installed specify-cli:
+Every install uses `specify ... add --dev <repo-path>`. **`--dev` installs from this repo; it does not symlink**, and it does not remember the path either: the consumer's `.specify/{extensions,presets}/.registry` entry says only `"source": "local"`, plus version, hash, priority and `installed_at`. Verified in the installed specify-cli:
 
 - `PresetManager.install_from_directory()` (`specify_cli/presets/__init__.py`) ends in `shutil.copytree(source_dir, dest_dir)` — there are no symlink calls anywhere in the preset module.
 - `ExtensionManager.install_from_directory()` (`specify_cli/extensions/__init__.py`) likewise does `shutil.copytree(source_dir, dest_dir, ignore=ignore_fn)`. The only `os.symlink` in that module is for rendered *agent skill* files in dev mode, not for the extension tree itself.
@@ -145,6 +145,49 @@ Every install uses `specify ... add --dev <repo-path>`. **`--dev` records this r
 ```
 
 Plain `./install.py <project>` treats "already installed" as a no-op success, so it will **not** propagate edits. Use `--force` whenever you have changed anything here.
+
+**Install stamp (issue #146).** Because nothing in `specify` records the source,
+`install.py` writes `.specify/speckit-squads-install.json` in the consumer after
+registration. `source` is this repo's **main** checkout (from `git rev-parse
+--git-common-dir`, so a worktree you installed from can be deleted later), stored with
+`$HOME` as `~` because consumers commit `.specify/`. `items["extensions/<id>"|"presets/<id>"]`
+is `{commit, dirty, flags}`. Each item this run copied gets the current commit. An
+installed item it did not copy (a plain run's "already installed", or a language preset
+skipped for lack of `--ts`/`--ios`) keeps its entry, or gets `commit: ""` (unknown), so
+the check can never call it current. A removed TS/iOS counterpart loses its entry.
+Entries survive a change of `source`: commit hashes do not depend on the clone. The
+file is ours, outside both `.registry` files, so no `specify add` or `remove` rewrites
+it; `install.py` writes it via a temp file and rename and skips it when `git` is
+missing. `uninstall.py` deletes it.
+
+The format and the check live in `extensions/autopilot/scripts/py/install-stamp.py`,
+because the check runs on the consumer side; both root scripts import it from there.
+The check compares each entry with the source's **default branch tip**:
+`refs/remotes/origin/HEAD`'s branch as last fetched, else local `main`. It never uses
+the checkout's HEAD, because a feature branch there is not a fix and a stale local
+`main` hides landed ones. Nothing is fetched. On `INSTALL: behind` it prints:
+- `update:` `<source>/install.py --force <flags> <project>`, with the flags gathered
+  from all entries, since a refresh must repeat them. It is prefixed with
+  `git -C <source> switch <base> && git -C <source> pull --ff-only &&` when the
+  checkout is not on the base tip.
+- `summary:` a pathless line for GitHub comments.
+- Every `#N:` subject in `git log <commit>..<tip>`. This is the cheap stand-in for
+  "closed hindsight issues": there is no `gh` call, so no label filter. A commit not on
+  the base, such as an install from a feature worktree that was later squash-merged,
+  lists from the merge-base, with a note that the list may repeat what the copy has.
+
+These each print one `INSTALL: unknown` line, and the script always exits 0:
+- no stamp, or a stamp listing no items;
+- a non-absolute or unreachable source;
+- an item with no recorded commit or a commit the source lacks;
+- a commit ahead of the base;
+- a dirty install at the tip.
+
+When some items are behind, the unknown ones are counted on the `behind` line instead.
+A source that is dirty *now* is only a note. The issue also asked for a `specify`
+status command; `specify` has no plugin verbs, so
+`python3 .specify/extensions/autopilot/scripts/py/install-stamp.py` is that command.
+`selftest-install-stamp.py` is the test.
 
 Note on capabilities (verified empirically): **only extensions can declare `hooks:` and register brand-new standalone commands**; a `hooks:` block or a new command in a `preset.yml` is silently dropped by `specify`. **Only presets can `wrap`/`replaces` an existing command body**; extensions add new commands and hooks but never rewrite a core command. When a feature needs both (e.g. `progress-report` wraps cycle commands *and* needs `before_*` hooks), ship it as a preset + companion extension pair.
 
@@ -227,6 +270,20 @@ on first run in a project that still tracks it, so the migration is automatic.
   the reason back out of — without it, removing the transient `autopilot:claimed`
   label left no durable state and one issue was re-picked in 10 consecutive runs
   (issue #32); only a human clears `autopilot:blocked`.
+  **Unattended, nothing is asked in chat.** Under `SPECKIT_AUTOPILOT_UNATTENDED=1`
+  the Operating contract routes every would-be question one of two ways. Either the
+  coordinator answers it (clarify, Step 2.5, hook prompts, a sibling command's
+  picker), or, for an owner-gated decision, it parks the issue through `park-issue.py`
+  with the question, a recommendation, the options and the owner's instructions on
+  the one reason line (passed through a quoted heredoc), removes `autopilot:claimed`
+  and exits. WIP is committed on the feature branch, never discarded or pushed, and
+  the reason carries the exact `git worktree remove … && git branch -D …` command:
+  `liveness()` skips an issue with a leftover branch or worktree, so clearing the
+  label alone would not make it pickable again. Step 2.5 reads the owner's reply
+  after the park comment as a binding answer, and with no reply it parks again
+  without re-deriving the question. A run that asked in chat left an issue claimed
+  with nobody to answer (issue #144). Launchers other than `autopilot-run.py` must
+  export the variable themselves.
   **A run is bound to one repo and one checkout in both directions.** Input and
   schedule always were (`gh issue list` with no `--repo`; one launchd plist per repo
   root). Output was not: nothing checked where the *fix* had to land, so an issue
@@ -242,12 +299,18 @@ on first run in a project that still tracks it, so the migration is automatic.
   deterministic; the claim is a write other runs can see, so the cheap check goes
   first. The wider unclaimed window that buys is closed **after** the write rather
   than by ordering, because `gh issue edit --add-label` is not a compare-and-swap:
-  adding a label that is already present emits no `labeled` timeline event, so the
-  claim block reads the newest such event before and after its own edit and yields
-  (leaving the label alone — it is the winner's) when the two match. Unreadable
-  timeline means proceed, since a missing extra layer is not worse than the state
-  before it existed. Under it, the wrapper's single-flight lock and Step 2.0's
-  re-check still cover the rest.
+  adding a label that is already present emits no `labeled` timeline event, so
+  `claim-issue.py` (the one writer of the claim — the skill calls it, never inline
+  bash, issue #147) reads the newest such event before and after its own edit and
+  exits 1 to yield (leaving the label alone — it is the winner's) when the two
+  match. Unreadable timeline (either read failing, even part-way through
+  pagination) means proceed, since a missing extra layer is not worse than the
+  state before it existed. Under it, the wrapper's single-flight lock and Step
+  2.0's re-check still cover the rest. The wrapper's exit handler unclaims only
+  an issue `claim-issue.py` recorded as CLAIMED in the file named by
+  `$SPECKIT_AUTOPILOT_CLAIM_FILE`; it used to unclaim whatever it had picked, so a
+  run that yielded stripped the winner's label and a third tick could pick the
+  issue again. `selftest-claim-issue.py` is the check.
   **An existing branch or worktree is reported with evidence, not as a bare
   verdict.** `SKIP: #N in-progress:<branch>` gave an operator who had just created
   that worktree himself nothing to act on, and staleness had to be judged by hand in
@@ -290,7 +353,20 @@ on first run in a project that still tracks it, so the migration is automatic.
   cleanup net for deliveries that already exist — it scans an issue's own thread for
   PR links, resolves them with `gh pr view --repo`, and skips an issue already
   delivered elsewhere. It never *sources* work from another repo; a finding can only
-  cause a skip. Merged beats open, closed-unmerged never counts, and the script stays
+  cause a skip. Merged beats open, closed-unmerged never counts *as delivery* — but
+  it is no longer ignored: the picked issue's closed, unmerged PRs follow the verdict
+  as `PRIOR: <n> <url> closed-unmerged head=<branch>: <closing note>`, so a run
+  doesn't re-implement a fix already measured and closed as not helping, or re-push
+  its branch name (issue #140). "Linked" is both a URL in the thread and `Closes #N`
+  (GitHub's `closedByPullRequestsReferences`, one GraphQL call for the pick only —
+  this repo links every PR that way and leaves no URL); a failed lookup prints
+  `PRIOR: <n> unknown — …`, never silence. The closing note is the comment the PR
+  was closed with, not its last one: `<!-- … -->` markup and NONE-association
+  (bot) authors are skipped and only a comment from just before `closedAt` counts,
+  because every PR here ends in a review bot's summary. The skill carries the lines
+  into the pick comment, the specify input and a plan "Prior attempts" note, never
+  reuses a taken branch name, and parks only when a prior PR was rejected on its
+  merits and this run would repeat it. The script stays
   read-only: it emits `DELIVERED: <n> <url> (<state>)` after the verdict and the
   caller parks via `park-issue.py` — the single writer of `autopilot:blocked` and the
   `AUTOPILOT-BLOCKED:` sentinel, shared by the skill and the wrapper. Both must park:
@@ -365,6 +441,30 @@ on first run in a project that still tracks it, so the migration is automatic.
   A blank line, a bullet, or a new `key:` ends the marker; folding one line too
   many only over-blocks, which is the safe direction.
   `preflight-issues.py --selftest` is the check.
+  **Another open issue's work is built on only once it is merged into the base**
+  (issue #143). A run whose plan said to build on a sibling's branch, unpushed in
+  another session, polled for an hour and then copied the sibling's WIP files into
+  its own branch. Pushed-but-unmerged is refused too: building on it carries the
+  sibling's unreviewed commits into this PR (the Step 8/9 rebases keep them, and
+  Step 10 could merge them), and the sibling's squash re-creates the duplicates. At
+  plan time (and before implementing on the fast and `tooling`/`p3` paths) the
+  coordinator runs `dep-on-remote.py <D>` for each open issue the spec/plan builds
+  on. **`MERGED`** (a PR GitHub *links* to `#D` via `closedByPullRequestsReferences`,
+  merged into the default branch) goes on after syncing with a fresh
+  `origin/<base>`. **`PENDING`** (a linked open PR, or a pushed branch with a
+  `/`-segment starting `D-`/`DDD-` and no PR) and **`NOT_ON_REMOTE`** park via
+  `park-issue.py`. The run first commits its WIP unpushed, and the heredoc reason
+  carries the tip sha plus the exact `git worktree remove … && git branch -D …`,
+  since a leftover branch keeps preflight skipping the issue after the label is
+  cleared. **`UNKNOWN`** (a failed lookup or a full page of links) is never
+  `MERGED`, and parks too: a transient stop would leave the worktree behind and
+  unattended preflight would skip the issue silently forever. A PR that only *mentions* `#D` is not `#D`'s work, which
+  is why linkage replaced text search. A branch left over from a closed, unmerged
+  linked PR does not count, and fork PRs' head names are ignored. Never build on,
+  rebase onto or cherry-pick an unmerged sibling, never copy files out of another
+  worktree, never poll. The branch rule restates `locate()`'s rather than
+  importing it: `preflight-issues.py` is a CLI, not a module. `selftest-dep-on-remote.py` is the
+  check.
   **Ceremony is proportional to the change.** Step 2.5 is the fast path: a change
   that touches one behaviour in ~1–3 files with nothing structural and no real
   ambiguity skips Steps 3–6 entirely — no `spec.md`, `plan.md`, or `tasks.md` — and
@@ -383,6 +483,10 @@ on first run in a project that still tracks it, so the migration is automatic.
   PR is marked ready **before** CI is judged, since draft-skipping workflows report SKIPPED); the coordinator owns the judgment half (gates, no
   open review or delta finding, no unfinished rebase). A refused `gh pr merge` goes
   back to draft, never `--admin`. `selftest-merge-gate.py` is the check.
+  Preflight step 8 runs `install-stamp.py` (issue #146) and says once, never stopping,
+  when the project's installed copy is behind its source's default branch: the update
+  command and the `#N:` changes since the stamped commit. Only the pathless `summary:`
+  line goes into the issue comment (see *Install stamp*).
   Plus `/speckit-autopilot-schedule` to put `.run` on a recurring launchd timer (default every 2h, configurable; opt-in, macOS-only)
   A job outlives the runner it names: its plist pins an absolute script path, so a port
   (`scripts/bash/*.sh`, then bun `scripts/ts/*.ts`) left jobs running a deleted file.

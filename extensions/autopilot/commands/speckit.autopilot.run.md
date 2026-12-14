@@ -46,6 +46,27 @@ independently.
   and the draft PR are never skipped; they are the gates the fast path leans on.
 - **Stop only on a hard blocker** (see [Stop conditions](#stop-conditions)). A
   wrong-but-recoverable guess is acceptable; a wrong *irreversible* action is not.
+- **Unattended, never ask in chat.** Under `SPECKIT_AUTOPILOT_UNATTENDED=1`
+  (exported by `autopilot-run.py`; check with
+  `echo "${SPECKIT_AUTOPILOT_UNATTENDED:-}"`, where empty, `0`, `false`, `no` and
+  `off` mean attended, as in `preflight-issues.py`) nobody reads the chat. Never call
+  `AskUserQuestion` and never end the run on a question. Every place that would ask
+  routes here, and is handled in one of two ways:
+  - **You answer it.** This covers clarify questions (Step 4), the Step 2.5 call,
+    hook `prompt:`s (yes), and any question a sibling command puts to the user, such as
+    the `claude-ask-questions` preset's clarify picker. Answer it the way the step
+    says and record the answer in the issue thread.
+  - **The owner has to decide.** Some questions only the owner can answer, such as
+    whether user data may go to a third party without consent, spend, or a
+    destructive guess ([Stop conditions](#stop-conditions)). Those are parked:
+    the options and your recommendation go on the issue through `park-issue.py`, the
+    claim comes off, and the run exits cleanly. See
+    [Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask).
+  An unattended run once asked such a question in chat and stopped. Nobody saw it, and
+  the issue stayed claimed until a human read the session log (issue #144).
+  Attended runs still ask. The variable is the only signal, so any launcher other
+  than `autopilot-run.py` (another scheduler, a CI job, a bare `claude -p`) must
+  export `SPECKIT_AUTOPILOT_UNATTENDED=1` itself for this rule to apply.
 - **Optional lifecycle hooks run by default — `optional` is not `skip`.** Every
   registered `before_*` / `after_*` hook is part of the pipeline a human-driven run
   would get; `optional: true` in a manifest means "may be declined", not "skip when
@@ -217,6 +238,24 @@ step after writing code is worse than one that never starts.
    claimed. Name the fix: `python3 -m pip install pyyaml`, or point
    `SPECKIT_PYTHON_EXECUTABLE` at a Python that has it. Never work around it
    mid-plan.
+8. **Is the installed copy behind its source?** (advisory, non-blocking — issue #146).
+   Every extension and preset here is a copy, stamped by the source's `install.py`
+   with the commit it came from. A copy that is behind keeps hitting bugs already
+   fixed upstream:
+   ```bash
+   PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+   STAMP_CHECK="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/install-stamp.py"
+   [ -f "$STAMP_CHECK" ] && python3 "$STAMP_CHECK" "$PROJECT_DIR"
+   ```
+   The comparison is against the source's default branch (as last fetched), not
+   whatever branch its checkout is on. On `INSTALL: behind`, say it **once**, now, in
+   this session's output: quote the `update:` command and the `changes since install`
+   list as printed. In the Step 2 issue comment put **only** the `summary:` line. It
+   has no paths: the `update:` line carries local paths, with the username in them,
+   and never goes to GitHub. Then go on with this run. Never run the update yourself:
+   it rewrites `.specify/` under the run. `INSTALL: current` or `INSTALL: unknown`
+   (no stamp, source not on this machine, commit not found): say nothing. The
+   script always exits 0, so this step can never stop the run.
 
 ## Step 1 — Pick the highest-ranked eligible issue (or validate the given one)
 
@@ -271,6 +310,7 @@ python3 "$PREFLIGHT_SCRIPT" /tmp/autopilot_issues.json "$N" --cross-repo
 # With no input, auto-pick the highest-ranked eligible issue:
 python3 "$PREFLIGHT_SCRIPT" /tmp/autopilot_issues.json --cross-repo
 # => "PICK: #42 \"Fix the thing\" [p0, bug] (7 open — 2 parked, 1 in-progress)"  or  "SKIP: ..."
+# Either PICK may be followed by "PRIOR: 42 <url> closed-unmerged head=<branch>: <note>" lines.
 ```
 
 **Always pass `--cross-repo`.** The rest of the eligibility check only sees *this*
@@ -341,10 +381,36 @@ write here (and a delivered issue does not stop preflight's scan, so it can also
 surface one while still picking a different issue). Parking is idempotent: an issue
 that already carries `autopilot:blocked` is left alone rather than re-commented.
 
+**`PRIOR:` lines after a `PICK:` are earlier attempts — read them before you design
+anything.** A closed, unmerged PR linked to the issue — by URL in its thread, or by
+`Closes #N` in the PR body — never blocks the pick, but `--cross-repo` lists each one
+after the verdict with its closing note: the comment it was closed with (bot
+comments and `<!-- … -->` markup skipped), at most 400 characters:
+
+```
+PICK: #42 "Speed up search" (explicit)
+PRIOR: 42 https://github.com/o/r/pull/9 closed-unmerged head=042-cache-results: Measured: p95 unchanged, closing.
+```
+
+The issue body may still prescribe the very approach a prior PR tried: in issue #140
+a run re-implemented a fix that had been measured and closed as not helping, and
+re-pushed its old branch name. **When a note ends in `…` or reads `no closing
+comment`, read the PR itself** (`gh pr view <url> --comments`) before deciding
+anything. `PRIOR: <n> unknown — …` means the closing-PR lookup failed or was capped:
+the list may be incomplete, so check `gh pr list --state closed --search "<n>"` by
+hand. Carry every `PRIOR:` line into Step 2's first comment, Step 3's specify input,
+and the plan (Step 5) or the fast-path comment (Step 2.5), and say there **why this
+attempt differs**. A PR closed for process reasons — no stated reason, stale,
+conflicts, superseded — is no verdict on its approach: proceed, and record "prior
+PR closed without a stated reason". Only when the PR's own note or thread shows the
+approach was **tried and rejected, or measured failing**, and this attempt would
+repeat it, does the issue need a human rather than another run — a *Durable* stop
+(see [Stop conditions](#stop-conditions)). No `PRIOR:` lines → nothing to do.
+
 `gh issue list` already excludes PRs, so you won't accidentally grab one.
 
 **Report the pick** to the user in one line (number, title, why it was chosen over
-older ones that were skipped) before you start building.
+older ones that were skipped, and any `PRIOR:` PRs) before you start building.
 
 ## Step 1.5 — Confirm the fix belongs in THIS repo
 
@@ -432,36 +498,36 @@ its eligibility check and mistake it for a competing run (the "self-starve" bug)
 Because claiming now happens exactly once, per run, inside the skill, that
 confusion can't happen — you always know the claim on your picked issue is yours.
 
-**Verify the claim is yours** — adding a label that is already there is a silent
-no-op, so a successful `gh issue edit` proves nothing on its own. GitHub records a
-`labeled` timeline event only when the label was actually *added*, so read the
-newest one before and after your edit: if it did not change, your add was the no-op
-and the standing claim belongs to another run.
+**Claim with the script — never hand-roll the label write.** `claim-issue.py` is
+the one writer of `autopilot:claimed`, and it verifies the claim is yours: adding a
+label that is already there is a silent no-op, so a successful `gh issue edit`
+proves nothing on its own. GitHub records a `labeled` timeline event only when the
+label was actually *added*, so the script reads the newest one before and after its
+edit: if it did not change, your add was the no-op and the standing claim belongs
+to another run:
 
 ```bash
-claim_event() {   # newest `labeled autopilot:claimed` event, "" when unreadable
-  gh api "repos/{owner}/{repo}/issues/$N/timeline" --paginate \
-    --jq '[.[] | select(.event=="labeled" and .label.name=="autopilot:claimed")
-           | .created_at] | last // empty' 2>/dev/null | tail -1
-}
-gh label create "autopilot:claimed" --color "0075ca" \
-  --description "Autopilot is actively working this issue" 2>/dev/null || true
-BEFORE="$(claim_event)"
-gh issue edit "$N" --add-label "autopilot:claimed" \
-  || { echo "claim failed on #$N — stopping rather than risk a collision"; exit 1; }
-AFTER="$(claim_event)"
-if [ -n "$AFTER" ] && [ "$AFTER" = "$BEFORE" ]; then
-  echo "#$N was already claimed by another run at $AFTER — yielding"
-  exit 1
-fi
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+CLAIM_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/claim-issue.py"
+python3 "$CLAIM_SCRIPT" "$N"
+# => "CLAIMED: #42"  (exit 0 — the claim is yours)
+#    "YIELD: #42 was already claimed by another run at <time> by <login> — yielding"  (exit 1)
+#    "FAILED: claim failed on #42 — stopping rather than risk a collision"  (exit 1)
+#    usage error (bad or missing issue number)  (exit 2)
 ```
 
+Only `CLAIMED:` means proceed; on `YIELD:`, `FAILED:` or exit 2 stop and report
+the line.
 Two rules make that check safe to act on. **When you yield, do not remove the
 label** — it is the other run's claim, and the cleanup snippets below apply only to
-a claim you won. And when both reads come back empty (the timeline call failed, no
-network, a token without the scope), **proceed**: the verification is an added
-layer, and losing it leaves you exactly where every run stood before it existed,
-not somewhere worse.
+a claim you won. Leave it after `FAILED:` too: a request that timed out may still
+have applied the label, but whether it did, and for whom, is unknown, and a stale
+claim costs a human one label removal where stripping another run's claim causes
+a double run. And when the timeline is
+unreadable (the call failed, no network, a token without the scope), the script
+**proceeds** and says so (`CLAIMED: #42 — timeline unreadable, race check
+skipped`): the verification is an added layer, and losing it leaves you exactly
+where every run stood before it existed, not somewhere worse.
 
 Labeling still isn't a distributed lock, so treat the whole thing as
 defense-in-depth: the local single-flight lock in `autopilot-run.py` serializes
@@ -512,6 +578,17 @@ mismatched numbering.
    unrecoverable direction.
 1. Derive a slug from the issue title (kebab-case, trimmed) and the branch name
    `NNN-slug`, zero-padded to the repo's convention (e.g. `082-signup-thankyou`).
+   **The name must be unused.** Reusing a closed PR's branch re-pushes onto the dead
+   attempt (issue #140), and `create-pr.py`'s `gh pr view <branch>` then resolves
+   the old CLOSED PR, prints `[OK] PR already exists`, and opens nothing. A name is
+   taken when it equals any `PRIOR:` line's `head=`, or either of these finds it:
+   ```bash
+   [ "$(gh pr list --head "$NAME" --state all --json number --jq length)" != 0 ]  # any PR, any state
+   git ls-remote --exit-code --heads origin "$NAME" >/dev/null                  # remote branch exists
+   ```
+   If taken, append `-2`, then `-3`, … and use the first suffix none of the three
+   checks takes. `GIT_BRANCH_NAME` is used verbatim, so this is the only place the
+   suffix can go.
 2. Create the branch + worktree **without** creating an issue, and bind it to `#N`
    in the same call. `GIT_BRANCH_NAME` makes `/speckit-git-feature` skip issue
    creation (per its own contract); `--source-issue` tells it which existing issue
@@ -563,9 +640,28 @@ mismatched numbering.
    (see the extension README): any session you open or **resume inside this
    worktree** is auto-titled `#N: <issue title>`.
 6. **Post the first progress comment** on the issue: "🤖 Autopilot picked this up —
-   worktree `NNN-slug` created. Starting spec."
+   worktree `NNN-slug` created. Starting spec." With `PRIOR:` lines, add a
+   **Prior attempts** list: each PR URL and its one-line closing note.
 
 ## Step 2.5 — Is this small enough to skip the ceremony?
+
+**First, read any owner decision an earlier run parked.** If the thread has an
+`AUTOPILOT-BLOCKED: owner decision:` comment, print the newest one and everything
+after it:
+
+```bash
+gh issue view "$N" --json comments --jq '.comments
+  | (map(.body | test("AUTOPILOT-BLOCKED: owner decision:")) | rindex(true)) as $i
+  | if $i == null then empty else .[$i:][] | "--- \(.createdAt)\n\(.body)" end'
+```
+
+Empty output means there is no earlier decision; go on. Otherwise a human reply
+after the park comment (not one of autopilot's own `🤖` or park comments) is a
+**binding answer**. Apply it in every step it touches. Add it, with the park
+comment, to the Jev `--issue` file below. Cite it in Step 4's Clarifications comment
+(or in the fast-path decision comment) as `Q → A — owner, <comment date>`. If there
+is no reply, don't re-derive the question: park again with the same reason, as in
+[Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask), and stop.
 
 **A one-line fix does not need a spec, a plan, and a task list.** Producing four
 documents for a three-line change is the ceremony costing more than the work, and
@@ -612,9 +708,13 @@ step 4's bail-out below still applies to a Jev-chosen fast path.
    downstream breaks.
 2. **Post the decision** as the issue comment for this phase: "🤖 Fast path — small
    change (<what changes, which files>); skipping spec/plan/tasks. Jev: `<record>`."
+   With `PRIOR:` lines, add "Prior attempts: <PR> — <why this change differs>".
    That comment is the record a reviewer checks the call against. A full-pipeline
    call puts the same `Jev: <record>` line in Step 3's first progress comment.
-3. **Implement directly** in the worktree, then rejoin at **Step 8 — Review**.
+3. **Implement directly** in the worktree, then rejoin at **Step 8 — Review**. If the
+   change builds on another open issue's work, run
+   [the dependency check](#builds-on-another-open-issue-its-work-must-be-merged-first)
+   first.
    Review, commit, and the draft PR are **not** optional on this path: they are the
    only gates left.
 4. **Bail out to the full pipeline the moment the change stops being small.** If the
@@ -625,7 +725,9 @@ step 4's bail-out below still applies to a Jev-chosen fast path.
 ## Step 3 — Specify
 
 Run `/speckit-specify` with the **issue body as the input** so the spec is grounded in
-what was actually asked. Let it write `spec.md` and sync the issue. If the body is
+what was actually asked, followed by Step 1's `PRIOR:` lines (if any) under a
+"Prior attempts (closed, unmerged)" heading, so the spec does not prescribe a fix
+already shown not to work. Let it write `spec.md` and sync the issue. If the body is
 thin, enrich the spec from the title + any linked context, but don't invent scope the
 issue didn't imply.
 
@@ -695,7 +797,10 @@ as `/speckit-clarify` would (Clarifications session block + the affected FRs / e
 cases).
 
 If a question is **irreducibly ambiguous AND a wrong guess is irreversible** (e.g.
-"delete which production dataset?"), that's a hard blocker — see Stop conditions.
+"delete which production dataset?"), or **only the owner may answer it**, that's a
+hard blocker — see Stop conditions. Unattended, it is parked with its options, never
+asked in chat. An owner answer Step 2.5 found in the thread is not a question any
+more: apply it and cite it.
 
 ## Step 4.5 — `tooling` / `p3` skip plan and tasks
 
@@ -705,7 +810,9 @@ gh issue view "$N" --json labels --jq '[.labels[].name] | any(. == "tooling" or 
 
 `true` → **skip Steps 5–7**: do not run `/speckit-plan`, `/speckit-tasks` or
 `/speckit-implement` (implement's prerequisite check hard-requires `plan.md` and
-`tasks.md`). Implement directly against `spec.md` in the worktree, then apply Step 7's
+`tasks.md`). If `spec.md` builds on another open issue's work, run
+[the dependency check](#builds-on-another-open-issue-its-work-must-be-merged-first)
+first. Implement directly against `spec.md` in the worktree, then apply Step 7's
 bullets (gates green, progress comment, `after_implement` hooks) and rejoin at Step 8.
 Say "`tooling`/`p3`: skipping plan and tasks" in the progress comment.
 
@@ -724,12 +831,93 @@ validate-loop, author the Constitution Check right the first time:
 - **Bare verdict tokens** — `PASS` / `VIOLATES` / `N/A` with no trailing punctuation
   (`**VIOLATES.**` fails; `**VIOLATES**` passes).
 
+**With `PRIOR:` lines from Step 1, `plan.md` gets a short `## Prior attempts`
+section**: one bullet per closed PR (URL, what it tried, its closing note) and what
+this plan does differently. It is outside the Constitution Check, so it cannot
+trip the validator.
+
 Also honor whatever presets are enabled: check `.specify/presets/.registry`; if
 `parse-dont-validate` is enabled, add the `## Parse Boundaries` section and run its
 scanner rather than skipping it.
 
 Run the `after_plan` hooks (the optional auto-commit — answer **yes**) per the
 lifecycle-hook policy.
+
+### Builds on another open issue? Its work must be merged first
+
+Before Step 6, read `spec.md` and `plan.md` for work this issue builds on, extends,
+reuses or waits for from another **open** issue `#D`. The fast path (your planned
+change) and the `tooling`/`p3` path (`spec.md`) make the same check before
+implementing. A closed `#D` needs none: its work is on the base or was dropped, so
+plan against the base. A `Blocked by: #D` line never gets this far, since preflight
+skips the issue while `#D` is open.
+
+**The rule: go on only when `#D`'s work is on the base branch**, meaning a PR linked
+to `#D` is merged into it. Pushed but unmerged is not enough. Building on `#D`'s
+branch or open PR would carry `#D`'s unreviewed commits into this PR: Steps 8–9
+rebase onto `origin/<base>` and keep them, Step 10 could merge them, and `#D`'s own
+squash or force-push would leave the same duplicates behind.
+
+For each such `#D`, set `D` to its number (each bash call is a fresh shell, so set it
+in every block):
+
+```bash
+D=<dependency issue number>
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+DEP_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/dep-on-remote.py"
+python3 "$DEP_SCRIPT" "$D"; echo "exit=$?"
+# exit 0  "MERGED: #D PR #P merged into <base>"
+# exit 1  "PENDING: #D waiting on #D's PR #P to merge"
+#         "PENDING: #D #D's branch <b> pushed, no PR"
+#         "NOT_ON_REMOTE: #D blocked on #D: not on the remote (…)"
+# exit 2  "UNKNOWN: #D <why>"
+```
+
+A PR counts as `#D`'s only when GitHub links it to `#D` (a closing keyword or a
+manual link). A PR that merely mentions `#D` does not.
+
+- **`MERGED`** → go on, from a fresh base. The worktree may predate the merge, so
+  run Step 8's sync block now (fetch; on `BASE: moved`, commit by path, then
+  `git rebase "origin/$BASE"`). Name the merged PR in this phase's issue comment.
+- **`PENDING`** or **`NOT_ON_REMOTE`** → a *Durable* stop. Park, release the claim,
+  and end the run:
+  1. Commit this run's own changes on the feature branch, by path, as in Step 8.
+     Never `git add -A`, and never discard anything. Don't push. A remote branch
+     reads as in progress too.
+  2. Read the worktree path, branch and tip with `git rev-parse --show-toplevel`,
+     `git branch --show-current` and `git rev-parse --short HEAD`. Write them into
+     the reason as literal text. A leftover branch or worktree makes preflight skip
+     this issue as in progress even after `autopilot:blocked` is cleared. So the
+     reason carries the cleanup command, and the tip keeps the work recoverable after
+     `-D`. Never run that command yourself.
+  3. Open the reason with the verdict's text after `PENDING: #D ` or
+     `NOT_ON_REMOTE: #D `. Pass it through a quoted heredoc so backticks and `$`
+     stay literal:
+
+```bash
+D=<dependency issue number>
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/park-issue.py"
+REASON="$(cat <<'EOF'
+waiting on #<D>'s PR #<P> to merge. Plan and WIP are committed at <tip> on <branch>. To retry once #<D>'s work is merged: clear autopilot:blocked and run `git worktree remove <worktree-path> && git branch -D <branch>`
+EOF
+)"
+python3 "$PARK_SCRIPT" "$N" "$REASON" --title "🔗 **Waiting on #$D**"
+gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
+```
+
+- **`UNKNOWN`** → a lookup failed (or `#D` is not an issue), which is **never**
+  `MERGED`. Park it as above, with that line as the reason. Not a transient stop:
+  by now this run's worktree exists, and a leftover worktree makes unattended
+  preflight skip the issue silently on every later tick. A park is visible; a
+  human clears it once `#D` resolves.
+
+**Never build on, merge, rebase onto or cherry-pick another issue's unmerged
+branch. Never copy files out of another worktree or checkout**, committed or not.
+**Never poll, sleep or wait** for `#D` to be pushed or merged. Another session owns
+that work. One run waited about an hour and then copied a sibling's
+work-in-progress into its own branch. After both merged, the sibling needed a rebase
+to drop the duplicates (issue #143).
 
 ## Step 6 — Tasks
 
@@ -938,23 +1126,41 @@ the user only when continuing would be reckless or is impossible:
   name the correct repo so a human can move the issue. *Durable.*
 - **Not a speckit repo** — no `.specify/`. (Happens before any claim; nothing to
   clean up.)
-- **Irreversible ambiguity** — a clarify or design decision that is both genuinely
-  undetermined and destructive if guessed wrong (data deletion, spend, sending real
-  messages, production migration). Ask; don't guess. *Durable.*
+- **Irreversible ambiguity or an owner-gated decision** — a clarify or design
+  decision that is genuinely undetermined and either destructive if guessed wrong
+  (data deletion, spend, sending real messages, production migration) or the owner's
+  alone to make (sending user-typed text to a third-party API without a consent step,
+  a licence, a privacy or pricing policy). It can surface at any step. Don't guess.
+  Attended, ask. Unattended, park it with the options; see
+  [Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask).
+  *Durable.*
+- **Repeating a rejected prior attempt** — a `PRIOR:` PR's closing note or thread
+  shows its approach was tried and rejected, or measured failing, and the issue still
+  prescribes that approach, so this run would only repeat it (issue #140). Park
+  naming the prior PR and what it found. Not for a PR closed without a stated reason,
+  as stale, for conflicts, or as superseded — record that and proceed. *Durable.*
 - **Repeated gate failure with no progress** — you've tried a fix two or three times
   and the same gate still fails for a reason you don't understand. Surface the exact
   error rather than thrash or paper over it. *Transient* — a flaky or environmental
   gate can pass on the next tick. But if the issue thread already carries a comment
   from an **earlier run** reporting the *same* gate failing the same way, that's not
   flakiness, it's a standing blocker: treat it as durable.
+- **Dependency not merged**: the spec or plan builds on another open issue's work,
+  and `dep-on-remote.py` says `PENDING` (a linked PR is open, or a branch is pushed
+  with no PR) or `NOT_ON_REMOTE`. Only `MERGED` goes on. See
+  [the dependency check](#builds-on-another-open-issue-its-work-must-be-merged-first).
+  *Durable*, and so is its `UNKNOWN` answer.
 
 ### Clean up on every stop — transient claim off, durable block on
 
 Two distinct pieces of state, and getting only the first one right is what made
 issue #32 re-pick a single issue in **10 consecutive sessions**.
 
-**Always** remove the claim — a stuck claim on a dead run would block the issue
-forever:
+**Always** remove a claim you won — a stuck claim on a dead run would block the
+issue forever. The one exception is a Step 1 claim that printed `YIELD:` or
+`FAILED:`: that label is not yours (or not known to be), so leave it in place.
+Under `autopilot-run.py` the same rule holds for its exit-handler safety net,
+which unclaims only an issue `claim-issue.py` recorded as this run's `CLAIMED:`.
 ```bash
 gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
 ```
@@ -968,8 +1174,15 @@ script's `BLOCK` set, so this is the one write that ends the loop:
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/park-issue.py"
-python3 "$PARK_SCRIPT" "$N" "<ONE-LINE reason, self-contained, no leading formatting>"
+REASON="$(cat <<'EOF'
+<ONE-LINE reason, self-contained, no leading formatting>
+EOF
+)"
+python3 "$PARK_SCRIPT" "$N" "$REASON"
 ```
+
+The quoted heredoc keeps the reason literal. Inline in double quotes, a backticked
+path in it would run as a command and a `$` would expand.
 
 `park-issue.py` is the single writer of the label and the `AUTOPILOT-BLOCKED:`
 sentinel — the unattended wrapper writes the same park through it — so the strings
@@ -985,6 +1198,9 @@ context ("fix target `~/.claude/skills/hindsight/hindsight.py` resolves outside
 any git repo"), and put the narrative in the paragraph below it, not on the
 marker line. Comment first, then label: if the label write lands and the comment
 doesn't, the next run reports a blocker with no recorded reason.
+An owner decision parked unattended is the one exception to the "post what you
+found" and narrative rules: its park comment is the whole post (see
+[Owner decision, unattended](#owner-decision-unattended--park-it-dont-ask)).
 
 Order matters on the way out too — add `autopilot:blocked` and remove
 `autopilot:claimed`. Leaving the claim on would also block the issue, but it
@@ -997,6 +1213,52 @@ their own; parking them permanently is worse than re-picking them.
 
 A skipped or deferred *task* is not a blocker — note it and keep going. The bar for
 stopping is "a human would be angry I proceeded," not "this got hard."
+
+### Owner decision, unattended — park it, don't ask
+
+A run under `SPECKIT_AUTOPILOT_UNATTENDED=1` can reach a decision only the owner can
+make, at any step. Park the issue instead of asking. The park comment holds the whole
+decision, so it is the only comment for this stop. It replaces the "post what you
+found" comment and the narrative paragraph the general rules above ask for.
+
+**First, keep the work and leave a way out.** A leftover `NNN-slug` branch or
+worktree makes `preflight-issues.py` skip the issue as in progress on every tick,
+even after the owner clears `autopilot:blocked`, and Step 2.0 never resumes one. So:
+
+1. If Step 2 already created the worktree, commit the run's own changes on the
+   feature branch, by path, as in Step 8 (never `git add -A`, never discard
+   anything). Do not push it: a remote branch counts as in progress too.
+2. Write the exact cleanup command into the reason, with the real path and branch,
+   plus the tip commit so the work can still be recovered after `-D`. Never run that
+   command yourself.
+
+With no worktree yet (the decision came up before Step 2), leave out the WIP and
+cleanup parts.
+
+Pass the reason through a quoted heredoc, never inline in double quotes. Backticks
+there run as command substitution and `$` expands, so `$20/mo` turns into `0/mo`:
+
+```bash
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+PARK_SCRIPT="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/park-issue.py"
+REASON="$(cat <<'EOF'
+owner decision: <the question>? Recommend (b) <option>, because <why>. Options: (a) <option>; (b) <option>; (c) <option>. WIP is committed at <sha> on <branch>. To answer: reply with (a), (b) or (c), clear autopilot:blocked, and run `git worktree remove <worktree-path> && git branch -D <branch>`
+EOF
+)"
+python3 "$PARK_SCRIPT" "$N" "$REASON" --title "❓ **Owner decision needed**"
+gh issue edit "$N" --remove-label "autopilot:claimed" 2>/dev/null || true
+```
+
+- **Put the question and the recommendation first.** The reason is one line, since
+  `park-issue.py` folds newlines, and `preflight-issues.py` replays only its first
+  160 characters when someone re-runs `/speckit-autopilot-run N`. The options go
+  after them, and the owner's instructions (reply, clear the label, run the cleanup)
+  go last.
+- **Give two to four concrete options** the owner can answer with a letter, and say
+  which one you would pick and why.
+- **Then exit cleanly.** End with a report that names the parked question, not
+  with a question. The next run reads the owner's reply as a binding answer (see
+  [Step 2.5](#step-25--is-this-small-enough-to-skip-the-ceremony)).
 
 ## Why it's built this way
 

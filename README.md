@@ -15,14 +15,16 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    bound to one repo + checkout in both directions — a fix target in another repo is a durable stop,
                    checked before the claim rather than after it, and --cross-repo preflight skips issues already
                    delivered by a PR elsewhere;
+                   a plan that builds on another open issue's work goes on only once a PR linked to it is merged
+                   (dep-on-remote.py); pushed-but-unmerged or unpushed work parks, never polled for or copied;
                    opt-in merge-on-green (`merge_on_green_labels` in autopilot-config.yml, off by default): a listed
                    chore with green CI, no open finding and no `merge_on_green_never_paths` hit is merged and cleaned up;
                    an existing branch/worktree for an issue is reported with evidence (dirty tree, how recently the
                    checkout itself was touched, tip-commit age, tasks done, open PR) as LIVE or STALE — a STALE one
                    offers resume-or-clean when a human named the issue, and keeps the hard skip unattended, with
                    every unknown resolving to LIVE;
-                   the claim label is verified read-after-write against the issue's labeled timeline event, so a run
-                   that only re-added a claim another run already holds yields instead of colliding;
+                   the claim label is written and verified read-after-write against the issue's labeled timeline event
+                   by claim-issue.py, so a run that only re-added a claim another run already holds yields instead of colliding;
                    the per-repo log stamps each line with the event's own timestamp and tags it with the
                    subagent that produced it, and the raw stream-json is tee'd to <slug>.raw.jsonl for re-decoding;
                    a small, unambiguous change skips spec/clarify/plan/tasks and goes straight to implementation
@@ -188,9 +190,27 @@ refresh: a run without them leaves installed language presets as they are (and s
 one flag, `--force` removes the other member of each pair, so it is how you switch. The extensions have
 one copy each that serves every stack.
 
-`--dev` records this checkout as the install source, but it does **not** symlink: `specify` copies the
+`--dev` installs from this checkout, but it does **not** symlink: `specify` copies the
 directory into the project (`shutil.copytree`) for both presets and extensions. Edits made here are
 therefore **not** picked up live — re-run `./install.py --force <project>` to refresh a consumer.
+
+So that a stale copy is noticed, `install.py` stamps the project with where it came from
+(issue #146). `.specify/speckit-squads-install.json` holds this repo's main checkout path, with
+`$HOME` as `~`. Per item, it holds the source commit it was copied from (unknown for an item a
+run found installed and left alone), whether the tree was dirty, and the `--ts`/`--ios` flags.
+
+The autopilot preflight runs `.specify/extensions/autopilot/scripts/py/install-stamp.py`, which
+you can run by hand too. It compares the stamp with the source's default branch as last fetched
+(`origin/HEAD`, else `main`), not with whatever branch the checkout is on, and fetches nothing.
+When the copy is behind, it prints:
+- the update command, with the flags repeated, plus a `switch`/`pull --ff-only` when the
+  checkout is not on that tip;
+- a pathless summary for issue comments;
+- the `#N:` changes landed since then, read from `git log` here with no `gh` call.
+
+A missing stamp, a source not on this machine, or an unknown commit prints one
+`INSTALL: unknown` line and is never an error. `specify` has no status verb we could extend, so
+the script is the check.
 
 Every script in this repo is Python run by `python3` (3.11 or newer; `install.py` refuses to start
 on anything older), standard library only — there is nothing to install in the checkout and no
@@ -218,7 +238,7 @@ mapping for the items actually installed (so not the skipped twin) into the cons
 `.specify/extensions/<id>/scripts/…`, never into the flat core tree, and command names do
 not predict script names (`/speckit-git-feature` runs `create-new-feature.py`) — so the
 mapping has to travel with the install rather than live only in this repo's docs.
-`uninstall.py` removes both generated files.
+`uninstall.py` removes both generated files and the install stamp.
 
 `install.py` and `uninstall.py` auto-discover every `extensions/*/extension.yml`, so new commands are included automatically once their manifest exists.
 

@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "library-research-ios"
   name: "Library Research (iOS)"
-  version: "1.2.0"
+  version: "1.3.0"
   description: "iOS half of the library-research pair (library-research is the TypeScript/web half; both coexist in a mixed project). Wraps /speckit-plan so that, after the plan is written, the agent researches whether Apple first-party frameworks or Swift packages can replace hand-rolled Swift/app-side build-it-yourself surface area identified in the plan (networking, Keychain, image caching, persistence, analytics, etc.) using live web search — native frameworks first, then Swift Package Index candidates vetted for iOS deployment target, Swift 6 strict concurrency, license, maintenance, binary size, and SPM support. TypeScript/web surface area is out of scope. Findings and a recommendation per unknown are written to this layer's own `## Library research — iOS` section of the shared research.md, never touching other sections; when a library is a clear win, only the iOS parts of plan.md are revised in place to reference it instead of a custom build. When the plan has no such surface area on this platform, writes only an N/A line in its own section and leaves plan.md alone. Chainable via {CORE_TEMPLATE} so it composes with other speckit.plan wrappers (e.g. parse-dont-validate, spec-minimal)."
   author: "imosquera"
   repository: "https://github.com/imosquera/speckit-squads-ios"
@@ -15,7 +15,7 @@ requires:
 provides:
   scripts:
     - name: "jev"
-      file: "scripts/ts/jev.ts"
+      file: "scripts/py/jev.py"
       command: "speckit.plan"
       executable: true
 

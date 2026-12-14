@@ -11,8 +11,8 @@ side gets `None — no user-facing iOS UI.` here.
 
 | Layer | Adds | Checked by |
 |---|---|---|
-| `speckit.specify` wrap | `## iOS Actions & Buttons`: a table of every action per screen (label, `Button`/`NavigationLink`/`Link`, button style, `role`, toolbar/bottom-bar placement, destructive safeguard), or `None — no user-facing iOS UI.` | `check-buttons.ts spec <spec.md>` |
-| `speckit.plan` wrap | `## iOS Button System`: the `ButtonStyle` to reuse, styles and semantic tint, pressed/disabled/loading states and haptics, 44×44pt hit targets, Dynamic Type and accessibility labels, placement | `check-buttons.ts plan <feature-dir>` |
+| `speckit.specify` wrap | `## iOS Actions & Buttons`: a table of every action per screen (label, `Button`/`NavigationLink`/`Link`, button style, `role`, toolbar/bottom-bar placement, destructive safeguard), or `None — no user-facing iOS UI.` | `check-buttons.py spec <spec.md>` |
+| `speckit.plan` wrap | `## iOS Button System`: the `ButtonStyle` to reuse, styles and semantic tint, pressed/disabled/loading states and haptics, 44×44pt hit targets, Dynamic Type and accessibility labels, placement | `check-buttons.py plan <feature-dir>` |
 
 ## What is enforced vs. prompted
 
@@ -63,5 +63,5 @@ either section.
 ## Test
 
 ```bash
-bun presets/button-design-ios/scripts/ts/selftest-button-design.ts
+python3 presets/button-design-ios/scripts/py/selftest-button-design.py
 ```

@@ -30,7 +30,7 @@ First, ask Jev whether the spec touches UI:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-bun "$PROJECT_DIR/.specify/presets/spec-ui-preview/scripts/ts/jev.ts" applies-ui --spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
+python3 "$PROJECT_DIR/.specify/presets/spec-ui-preview/scripts/py/jev.py" applies-ui --spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
 ```
 
 Exit 0 with `decision: "skip"` → add nothing (see the last paragraph). Exit 0

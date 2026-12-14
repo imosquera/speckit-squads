@@ -18,8 +18,8 @@ whenever another installed preset **replaces** those command bodies (e.g.
 in the repo README. The sibling **`progress` extension** covers exactly that
 gap: its `before_tasks` / `before_implement` lifecycle hooks mark those two
 phases active regardless of who owns the command body. It ships no writer of
-its own — its commands resolve *this preset's* `progress_report.ts` and no-op
-if it's absent (a present preset with no `bun` on PATH is a loud warning).
+its own — its commands resolve *this preset's* `progress_report.py` and no-op
+if it's absent (a present preset with no `python3` on PATH is a loud warning).
 Install the two together for full, clobber-immune coverage;
 the preset alone still covers specify/plan/review and any project without a
 replace-strategy preset.
@@ -56,35 +56,35 @@ containing `skipped` fails the **whole** `astro build` and a cold `astro dev` st
 writer keeps the value across rewrites. Teach `src/content.config.ts` (the
 `substeps: z.record(phaseStatus)` line) to accept it first, e.g.
 `z.record(z.enum([...phaseStatus.options, "skipped"]))`, and only then run
-`./install.ts --force` on any consumer.
+`./install.py --force` on any consumer.
 
 A reference template lives at `<dashboard>/branches/_TEMPLATE.md` (files starting
 with `_` are ignored by the dashboard).
 
 ## The writer
 
-`scripts/ts/progress_report.ts` is the single deterministic writer, run with
-[bun](https://bun.sh) (bun/node built-ins only). A missing `bun` fails the wrapped
+`scripts/py/progress_report.py` is the single deterministic writer, run with
+`python3` (3.11+, standard library only). A missing `python3` fails the wrapped
 command loudly rather than silently skipping the card.
 The command wrappers just call it at each transition:
 
 ```bash
-progress_report.ts enter <phase> [--summary S]     # phase active; priors done; laters pending
-progress_report.ts done  <phase> [--summary S]     # phase done (+ priors done)
-progress_report.ts block <phase> --reason R        # phase blocked; reason -> summary + note
-progress_report.ts substep k=v [k=v ...]           # review substeps (review -> active)
-progress_report.ts done-all                        # all five phases done
+progress_report.py enter <phase> [--summary S]     # phase active; priors done; laters pending
+progress_report.py done  <phase> [--summary S]     # phase done (+ priors done)
+progress_report.py block <phase> --reason R        # phase blocked; reason -> summary + note
+progress_report.py substep k=v [k=v ...]           # review substeps (review -> active)
+progress_report.py done-all                        # all five phases done
 ```
 
-It reads the existing card first (`Bun.YAML`, with a tolerant line reader as fallback) so earlier
+It reads the existing card first (a stdlib block-YAML reader, with a tolerant line reader as fallback) so earlier
 phases' summaries are preserved across rewrites, then emits the exact schema.
-`scripts/ts/selftest-progress-report.ts` drives every phase/substep transition
+`scripts/py/selftest-progress-report.py` drives every phase/substep transition
 (including the unknown-substep hard exit) against a temp dashboard:
-`bun scripts/ts/selftest-progress-report.ts`.
+`python3 scripts/py/selftest-progress-report.py`.
 
 ## Install
 
 ```bash
 specify preset add --dev /path/to/speckit-squads/presets/progress-report
-# or, for the whole repo:  /path/to/speckit-squads/install.ts <project>
+# or, for the whole repo:  /path/to/speckit-squads/install.py <project>
 ```

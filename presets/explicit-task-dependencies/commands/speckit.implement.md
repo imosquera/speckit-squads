@@ -70,7 +70,7 @@ For each `Wave N` block in `## Execution Wave DAG`, in order:
 
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   bun "$PROJECT_DIR/.specify/presets/explicit-task-dependencies/scripts/ts/mark-tasks.ts" <feature_dir>/tasks.md T005,T006,T007
+   python3 "$PROJECT_DIR/.specify/presets/explicit-task-dependencies/scripts/py/mark-tasks.py" <feature_dir>/tasks.md T005,T006,T007
    ```
 
    Ids are comma-separated, or a range (`T005..T008`). It prints `ticked N`; exit 1 names an id that is not a task in the file and writes nothing.

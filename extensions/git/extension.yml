@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: git
   name: "Git Branching Workflow"
-  version: "1.13.0"
+  version: "1.14.0"
   description: "Feature branch creation, worktree management, feature cleanup, auto-commit hooks, and PR creation"
   author: spec-kit-core
   repository: https://github.com/github/spec-kit
@@ -18,86 +18,86 @@ requires:
 provides:
   scripts:
     - name: create-new-feature
-      file: scripts/ts/create-new-feature.ts
+      file: scripts/py/create-new-feature.py
       executable: true
       command: speckit.git.feature
     - name: worktree-add
-      file: scripts/ts/worktree-add.ts
+      file: scripts/py/worktree-add.py
       executable: true
       command: speckit.git.worktree
     - name: seed-graph
-      file: scripts/ts/seed-graph.ts
+      file: scripts/py/seed-graph.py
       executable: true
     - name: unexclude-graph
-      file: scripts/ts/unexclude-graph.ts
+      file: scripts/py/unexclude-graph.py
       executable: true
     - name: install-deps
-      file: scripts/ts/install-deps.ts
+      file: scripts/py/install-deps.py
       executable: true
     - name: clean
-      file: scripts/ts/clean.ts
+      file: scripts/py/clean.py
       executable: true
       command: speckit.git.clean
     - name: verify-landed
-      file: scripts/ts/verify-landed.ts
+      file: scripts/py/verify-landed.py
       executable: true
       command: speckit.git.clean
     - name: worktree-audit
-      file: scripts/ts/worktree-audit.ts
+      file: scripts/py/worktree-audit.py
       executable: true
       command: speckit.git.clean
     - name: auto-commit
-      file: scripts/ts/auto-commit.ts
+      file: scripts/py/auto-commit.py
       executable: true
       command: speckit.git.commit
     - name: create-pr
-      file: scripts/ts/create-pr.ts
+      file: scripts/py/create-pr.py
       executable: true
       command: speckit.git.pr
     # Read-only: has the base already shipped a stale PR's work? Run before merging the base in (issue #101).
     - name: pr-supersede-check
-      file: scripts/ts/pr-supersede-check.ts
+      file: scripts/py/pr-supersede-check.py
       executable: true
       command: speckit.git.pr
     - name: label-issue
-      file: scripts/ts/label-issue.ts
+      file: scripts/py/label-issue.py
       executable: true
       command: speckit.git.issue
     - name: sync-issue-body
-      file: scripts/ts/sync-issue-body.ts
+      file: scripts/py/sync-issue-body.py
       executable: true
       command: speckit.git.issue
     - name: render-spec
-      file: scripts/ts/render-spec.ts
+      file: scripts/py/render-spec.py
       executable: true
       command: speckit.git.issue
     - name: split-issue
-      file: scripts/ts/split-issue.ts
+      file: scripts/py/split-issue.py
       executable: true
       command: speckit.git.issue
-    # The one handler for `commit_exclude` churn; called by auto-commit.ts,
-    # create-pr.ts and clean.ts, and runnable on its own (issues #62, #55).
+    # The one handler for `commit_exclude` churn; called by auto-commit.py,
+    # create-pr.py and clean.py, and runnable on its own (issues #62, #55).
     - name: scrub-commit-exclude
-      file: scripts/ts/scrub-commit-exclude.ts
+      file: scripts/py/scrub-commit-exclude.py
       executable: true
     - name: selftest-split-issue
-      file: scripts/ts/selftest-split-issue.ts
+      file: scripts/py/selftest-split-issue.py
       executable: true
     - name: find-duplicate-issues
-      file: scripts/ts/find-duplicate-issues.ts
+      file: scripts/py/find-duplicate-issues.py
       executable: true
       command: speckit.git.issue
-    # Byte-identical copy of the repo-root scripts/jev.ts (never edit here).
+    # Byte-identical copy of the repo-root scripts/jev.py (never edit here).
     - name: jev
-      file: scripts/ts/jev.ts
+      file: scripts/py/jev.py
       executable: true
       command: speckit.git.issue
     # Libraries sourced by the scripts above; no command invokes them directly.
     - name: git-common
-      file: scripts/ts/git-common.ts
+      file: scripts/py/git_common.py
       executable: false
     - name: initialize-repo
-      file: scripts/ts/initialize-repo.ts
+      file: scripts/py/initialize-repo.py
       executable: true
 
   commands:
@@ -109,7 +109,7 @@ provides:
       description: "Create a new worktree under the project's ${PROJ}.worktrees collector"
     - name: speckit.git.clean
       file: commands/speckit.git.clean.md
-      description: "Clean up the current feature worktree, branch, issue, and uncommitted changes — refusing unless verify-landed.ts proves the branch's work is on the base"
+      description: "Clean up the current feature worktree, branch, issue, and uncommitted changes — refusing unless verify-landed.py proves the branch's work is on the base"
     - name: speckit.git.issue
       file: commands/speckit.git.issue.md
       description: "Update the linked GitHub issue's body from spec.md, keep its p0..p3 / bug|feature / frontend|backend|integration labels current, and split a full-stack feature into a mock-first frontend child, a backend child, and a blocked wire-up child (a manual run with no linked issue scans the existing issues for a duplicate to merge into and runs a /speckit-clarify pass first, then creates the issue)"

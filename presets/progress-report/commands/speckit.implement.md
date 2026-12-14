@@ -6,9 +6,9 @@ description: "Wraps /speckit-implement to update the agent-os dashboard card"
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/ts/progress_report.ts"
-command -v bun >/dev/null || { echo "progress-report: bun not found on PATH — install bun (https://bun.sh); the dashboard writer is TypeScript run by bun" >&2; exit 1; }
-bun "$REPORT" enter implement
+REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/py/progress_report.py"
+command -v python3 >/dev/null || { echo "progress-report: python3 not found on PATH — install Python 3.11+; the dashboard writer is a Python script" >&2; exit 1; }
+python3 "$REPORT" enter implement
 ```
 
 For a long implement phase, you may refresh the card mid-way so the dashboard's
@@ -21,10 +21,10 @@ progress lands. It's cheap and idempotent.
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/ts/progress_report.ts"
-command -v bun >/dev/null || { echo "progress-report: bun not found on PATH — install bun (https://bun.sh); the dashboard writer is TypeScript run by bun" >&2; exit 1; }
-bun "$REPORT" done implement --summary "<all tasks complete / what shipped>"
+REPORT="$PROJECT_DIR/.specify/presets/progress-report/scripts/py/progress_report.py"
+command -v python3 >/dev/null || { echo "progress-report: python3 not found on PATH — install Python 3.11+; the dashboard writer is a Python script" >&2; exit 1; }
+python3 "$REPORT" done implement --summary "<all tasks complete / what shipped>"
 ```
 
 If implementation stalls on a blocker you can't clear:
-`bun "$REPORT" block implement --reason "<reason>"`.
+`python3 "$REPORT" block implement --reason "<reason>"`.

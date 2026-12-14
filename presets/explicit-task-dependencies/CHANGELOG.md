@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0 (2026-12-12)
+
+- Scripts are Python now: `scripts/py/mark-tasks.py` (and its selftest) replaces the TypeScript copy, run with `python3` (3.11+, standard library only) instead of bun (issue #165).
+
 ## 1.4.0 (2026-12-12)
 
 - `/speckit-tasks` must mark a task `[P]` when its file set (every file it actually edits, all named in its description) is disjoint from those of the other tasks in its wave, and must not when it shares one, when its files can't all be named, or when it is alone in its wave (issue #148). An implement run had nine tasks each editing a different file, none marked `[P]`, so all ran inline instead of fanning out. The template's sample tasks now name their files with story-distinct placeholders, and their `[P]` marks and DAG follow the rule.

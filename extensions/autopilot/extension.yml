@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: autopilot
   name: "Issue Backlog Autopilot"
-  version: "0.6.2"
+  version: "0.7.0"
   description: "Take the highest-priority eligible open GitHub issue from backlog to a reviewed draft PR by driving the full speckit pipeline unattended (specify → clarify → plan → tasks → implement → review), auto-answering clarify questions, gating on the project's own build/test commands (web/Node/Python typecheck, tests, lint; or xcodebuild against an iOS Simulator / swift build/test for an iOS/Swift repo), and posting progress to the issue at every stage."
   author: imosquera
   license: MIT
@@ -21,58 +21,55 @@ requires:
 provides:
   scripts:
     - name: merge-gate
-      file: scripts/ts/merge-gate.ts
+      file: scripts/py/merge-gate.py
       executable: true
       command: speckit.autopilot.run
     - name: selftest-merge-gate
-      file: scripts/ts/selftest-merge-gate.ts
+      file: scripts/py/selftest-merge-gate.py
       executable: true
     - name: selftest-login-expiry
-      file: scripts/ts/selftest-login-expiry.ts
+      file: scripts/py/selftest-login-expiry.py
       executable: true
     - name: autopilot-schedule
-      file: scripts/ts/autopilot-schedule.ts
+      file: scripts/py/autopilot-schedule.py
       executable: true
     - name: autopilot-run
-      file: scripts/ts/autopilot-run.ts
+      file: scripts/py/autopilot-run.py
       executable: true
     - name: stream-decode
-      file: scripts/ts/stream-decode.ts
+      file: scripts/py/stream-decode.py
       executable: true
     - name: bind-feature-issue
-      file: scripts/ts/bind-feature-issue.ts
+      file: scripts/py/bind-feature-issue.py
       executable: true
       command: speckit.autopilot.run
     - name: fetch-open-issues
-      file: scripts/ts/fetch-open-issues.ts
+      file: scripts/py/fetch-open-issues.py
       executable: true
       command: speckit.autopilot.run
     - name: preflight-issues
-      file: scripts/ts/preflight-issues.ts
+      file: scripts/py/preflight-issues.py
       executable: true
       command: speckit.autopilot.run
     - name: park-issue
-      file: scripts/ts/park-issue.ts
+      file: scripts/py/park-issue.py
       executable: true
       command: speckit.autopilot.run
     - name: check-target-repo
-      file: scripts/ts/check-target-repo.ts
+      file: scripts/py/check-target-repo.py
       executable: true
       command: speckit.autopilot.run
     - name: jev
-      file: scripts/ts/jev.ts
+      file: scripts/py/jev.py
       executable: true
       command: speckit.autopilot.run
     - name: sim-destination
-      file: scripts/ts/sim-destination.ts
+      file: scripts/py/sim-destination.py
       executable: true
       command: speckit.autopilot.run
     - name: resolve-path
-      file: scripts/ts/resolve-path.ts
+      file: scripts/py/resolve-path.py
       executable: true
-    - name: py
-      file: scripts/ts/py.ts
-      executable: false
 
   commands:
     - name: speckit.autopilot.run

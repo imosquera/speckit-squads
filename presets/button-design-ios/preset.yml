@@ -3,7 +3,7 @@ schema_version: "1.0"
 preset:
   id: "button-design-ios"
   name: "Button Design (iOS)"
-  version: "1.2.0"
+  version: "1.3.0"
   description: "Holds every UI-touching iOS feature to Apple HIG / SwiftUI button rules. Coexists with the web button-design preset by owning its own sections. The /speckit-specify layer requires an `## iOS Actions & Buttons` table — Button vs NavigationLink/Link, one `.borderedProminent` per screen, toolbar placement, specific 1–3 word labels, `role: .destructive` plus a confirmationDialog/alert/undo safeguard on every destructive action; the /speckit-plan layer requires an `## iOS Button System` section — ButtonStyle reuse, styles and semantic tint, pressed/disabled states and haptics, 44×44pt hit targets, Dynamic Type and accessibility labels, toolbar/bottom-bar placement. Both are checked deterministically; pre-1.2 `## Actions & Buttons`/`## Button System` headings are renamed in place when the web preset is not installed. See presets/button-design-ios/README.md."
   author: "imosquera"
   repository: "https://github.com/imosquera/speckit-squads-ios"
@@ -15,13 +15,13 @@ requires:
 provides:
   scripts:
     - name: "check-buttons"
-      file: "scripts/ts/check-buttons.ts"
+      file: "scripts/py/check-buttons.py"
       executable: true
     - name: "selftest-button-design"
-      file: "scripts/ts/selftest-button-design.ts"
+      file: "scripts/py/selftest-button-design.py"
       executable: true
     - name: "jev"
-      file: "scripts/ts/jev.ts"
+      file: "scripts/py/jev.py"
       executable: true
 
   templates:

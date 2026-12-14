@@ -23,7 +23,7 @@ by hand:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-BIN="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/autopilot-schedule.ts"
+BIN="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/autopilot-schedule.py"
 ```
 
 Every block below re-derives `PROJECT_DIR` itself: each bash call is its own shell,
@@ -41,18 +41,18 @@ bare yields a path starting at `/` and an `exit 127` (issue #59).
 
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   BIN="$PROJECT_DIR/.specify/extensions/autopilot/scripts/ts/autopilot-schedule.ts"
+   BIN="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/autopilot-schedule.py"
 
    # schedule every 2h (default)
-   bun "$BIN" install --project "$PROJECT_DIR"
+   python3 "$BIN" install --project "$PROJECT_DIR"
 
    # schedule every N hours
-   bun "$BIN" install --interval-hours N --project "$PROJECT_DIR"
+   python3 "$BIN" install --interval-hours N --project "$PROJECT_DIR"
 
    # check / stop / run once
-   bun "$BIN" status    --project "$PROJECT_DIR"
-   bun "$BIN" uninstall --project "$PROJECT_DIR"
-   bun "$BIN" run-now   --project "$PROJECT_DIR"
+   python3 "$BIN" status    --project "$PROJECT_DIR"
+   python3 "$BIN" uninstall --project "$PROJECT_DIR"
+   python3 "$BIN" run-now   --project "$PROJECT_DIR"
    ```
 
 3. **Report back** what the script printed — the label, cadence, plist path, and log
@@ -64,7 +64,7 @@ bare yields a path starting at `/` and an `exit 127` (issue #59).
 ## How it runs (so you can explain it)
 
 - A per-repo launchd agent (`~/Library/LaunchAgents/com.speckit.autopilot.<repo>.plist`)
-  fires every `StartInterval` seconds and runs `bun autopilot-run.ts <repo>`, which
+  fires every `StartInterval` seconds and runs `python3 autopilot-run.py <repo>`, which
   invokes `claude -p "/speckit-autopilot-run" --dangerously-skip-permissions` inside
   the repo. The permission bypass is what makes an *unattended* pass possible — the
   session can use git/gh/file tools without a human clicking approve. Flag that to the
@@ -81,7 +81,7 @@ bare yields a path starting at `/` and an `exit 127` (issue #59).
 - **Long-lived token for unattended jobs.** Run `claude setup-token`, then save
   the token it prints to `~/.config/speckit-squads/claude-oauth-token`
   (`$XDG_CONFIG_HOME/speckit-squads/claude-oauth-token` if that is set) and
-  `chmod 600` it. When `CLAUDE_CODE_OAUTH_TOKEN` is unset, `autopilot-run.ts`
+  `chmod 600` it. When `CLAUDE_CODE_OAUTH_TOKEN` is unset, `autopilot-run.py`
   reads that file and hands the token to `claude` through its environment. The
   token is never written into the plist (`install` rewrites it), a log line or the
   repo; a group/world-readable file gets a `WARNING` (without the value).

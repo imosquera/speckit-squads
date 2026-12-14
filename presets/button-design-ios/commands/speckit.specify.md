@@ -125,7 +125,7 @@ Before writing `## iOS Actions & Buttons`, ask Jev whether the spec touches UI:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-bun "$PROJECT_DIR/.specify/presets/button-design-ios/scripts/ts/jev.ts" applies-ui --spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
+python3 "$PROJECT_DIR/.specify/presets/button-design-ios/scripts/py/jev.py" applies-ui --spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
 ```
 
 - **exit 0, `decision: "skip"`**: write only `None — no user-facing iOS UI.`
@@ -144,7 +144,7 @@ and before reporting success:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-bun "$PROJECT_DIR/.specify/presets/button-design-ios/scripts/ts/check-buttons.ts" spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
+python3 "$PROJECT_DIR/.specify/presets/button-design-ios/scripts/py/check-buttons.py" spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
 ```
 
 This MUST run **before any post-execution hook renders `spec.md` into a GitHub

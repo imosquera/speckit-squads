@@ -75,7 +75,7 @@ Wherever this section says "TypeScript", read "TypeScript or Python" under
 
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   bun "$PROJECT_DIR/.specify/presets/parse-dont-validate/scripts/ts/parse_dont_validate.ts" checklist
+   python3 "$PROJECT_DIR/.specify/presets/parse-dont-validate/scripts/py/parse_dont_validate.py" checklist
    ```
 
 2. **Scan the changed files.** This is the whole invocation — one command, from
@@ -83,7 +83,7 @@ Wherever this section says "TypeScript", read "TypeScript or Python" under
 
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   bun "$PROJECT_DIR/.specify/presets/parse-dont-validate/scripts/ts/parse_dont_validate.ts" scan --new-only
+   python3 "$PROJECT_DIR/.specify/presets/parse-dont-validate/scripts/py/parse_dont_validate.py" scan --new-only
    ```
 
    With no paths the script inspects the git change set — working-tree changes
@@ -102,23 +102,23 @@ Wherever this section says "TypeScript", read "TypeScript or Python" under
 
    **A scan that examined nothing never exits zero.** Exit `2` is a bad
    invocation (an unknown option, `--base` with no ref); exit `3` is a scan that
-   could not run (`oxc-parser` could not be installed or loaded, a file failed
+   could not run (`tree-sitter` could not be installed or loaded, a file failed
    to parse, paths that resolved to no file,
    a cwd outside any git worktree); exit `4` is an empty *input* — the change
    set holds no TypeScript. Read the message and fix the call. Never
-   invoke `scripts/ts/pdv_ts_scan.ts` yourself: it takes a JSON job on stdin
+   invoke `scripts/py/pdv_ts_scan.py` yourself: it takes a JSON job on stdin
    and ignores file arguments, so a direct call with filenames used to print an
    empty findings list that read exactly like a pass.
 
-   The scanner runs under `bun`; if the shell reports `bun: command not found`
-   (exit `127`) the gate never ran — install bun (https://bun.sh) and re-run,
+   The scanner runs under `python3` (3.11+); if the shell reports `python3: command not found`
+   (exit `127`) the gate never ran — install Python 3.11+ and re-run,
    never report it as a pass. Neither language is matched by line regex:
    Python (under `PDV_PYTHON=1`) is tokenized and parsed structurally in-process, and a Python file it
    cannot tokenize (unbalanced brackets, an unterminated string) exits `3`.
    Scanning **TypeScript** needs no `typescript` install in the project (TS 7,
-   TS 5 or none): the bun helper parses with a pinned `oxc-parser` from the
-   machine cache `~/.cache/speckit-squads/pdv`, installed with `bun add` on first
-   use. If the scanner exits `3` because `oxc-parser` could not be installed or
+   TS 5 or none): the helper parses with pinned `tree-sitter` + `tree-sitter-typescript` from the
+   machine cache `~/.cache/speckit-squads/pdv`, installed with `uv pip install --target` (fallback pip) on first
+   use. If the scanner exits `3` because `tree-sitter` could not be installed or
    loaded (e.g. offline on first use), fix that and re-run — do not treat a
    missing parser as a pass.
 
@@ -146,7 +146,7 @@ invocation is wrong, not that the gate passed — fix the call and re-run.
 
 ## Failure Policy
 
-- A non-zero exit from `parse_dont_validate.ts scan --new-only` is a hard stop on
+- A non-zero exit from `parse_dont_validate.py scan --new-only` is a hard stop on
   reporting completion, with the single verified exit-`4` exception above. Exit
   `1` means findings: fix the flagged code or add a boundary waiver, then
   re-scan. Exits `2`/`3` mean the gate never ran — fix the invocation or the

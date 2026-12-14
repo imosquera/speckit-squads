@@ -3,8 +3,8 @@ schema_version: "1.0"
 preset:
   id: "tdd-ios"
   name: "Test-Driven Development (iOS)"
-  version: "1.2.1"
-  description: "Wraps /speckit-implement in the Red-Green-Refactor cycle for iOS/Swift projects: list the scenarios, then for each one write a failing test, watch it fail for the expected reason, write the simplest code that passes, and refactor with the suite green. Swift-first test runs: `swift test` for packages, `xcodebuild test` on an iOS Simulator for app projects, narrowed with --filter / -only-testing: during Red and Green; Swift Testing or XCTest. Gated at the end by a full test run and check-tests-accompany.ts, which fails when Swift, Objective-C or Metal source changed with no change under a Tests/, <Target>Tests/ or <Target>UITests/ target (resources, plists, storyboards, project files and Package.swift never demand a test). Optional Jev assist (the shared jev.ts helper, @typesafe-ai/sdk installed lazily on first use) answers the per-cycle judgment calls when TYPESAFE_API_KEY is set; SPECKIT_JEV=off disables it. See presets/tdd-ios/README.md."
+  version: "1.3.0"
+  description: "Wraps /speckit-implement in the Red-Green-Refactor cycle for iOS/Swift projects: list the scenarios, then for each one write a failing test, watch it fail for the expected reason, write the simplest code that passes, and refactor with the suite green. Swift-first test runs: `swift test` for packages, `xcodebuild test` on an iOS Simulator for app projects, narrowed with --filter / -only-testing: during Red and Green; Swift Testing or XCTest. Gated at the end by a full test run and check-tests-accompany.py, which fails when Swift, Objective-C or Metal source changed with no change under a Tests/, <Target>Tests/ or <Target>UITests/ target (resources, plists, storyboards, project files and Package.swift never demand a test). Optional Jev assist (the shared jev.py helper, typesafe-sdk Python package installed lazily on first use) answers the per-cycle judgment calls when TYPESAFE_API_KEY is set; SPECKIT_JEV=off disables it. See presets/tdd-ios/README.md."
   author: "imosquera"
   repository: "https://github.com/imosquera/speckit-squads-ios"
   license: "MIT"
@@ -15,15 +15,15 @@ requires:
 provides:
   scripts:
     - name: "check-tests-accompany"
-      file: "scripts/ts/check-tests-accompany.ts"
+      file: "scripts/py/check-tests-accompany.py"
       command: "speckit.implement"
       executable: true
     - name: "jev"
-      file: "scripts/ts/jev.ts"
+      file: "scripts/py/jev.py"
       command: "speckit.implement"
       executable: true
     - name: "selftest-tdd"
-      file: "scripts/ts/selftest-tdd.ts"
+      file: "scripts/py/selftest-tdd.py"
       executable: true
 
   templates:

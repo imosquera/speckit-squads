@@ -1,7 +1,7 @@
 ---
 description: Comprehensive code review (TypeScript/JavaScript, Python and Swift/iOS projects) using specialized agents — code (incl. security & performance; for Swift/iOS also crash sites, retain cycles, main-thread UI, SwiftUI performance & accessibility), arch, comments, tests, errors, types, and simplify (incl. ponytail review + audit) — then applies the behaviour-preserving ponytail cuts. One engine for every scope: the current feature branch, the working directory, or a GitHub pull request (`--pr N`). Use this whenever the user asks to review their changes, do a code review, review a PR, check a pull request, "look at this PR", "give me feedback on this PR", or "what do you think of this PR".
 scripts:
-  sh: bun scripts/ts/detect-changed-files.ts
+  sh: python3 scripts/py/detect-changed-files.py
 ---
 
 # Comprehensive Code Review
@@ -213,9 +213,9 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
 
    ```bash
    PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-   JEV="$PROJECT_DIR/.specify/extensions/review/scripts/ts/jev.ts"
-   bun "$JEV" same-finding --a <finding A file> --b <finding B file>
-   bun "$JEV" finding --finding <finding file> --code <code excerpt file>
+   JEV="$PROJECT_DIR/.specify/extensions/review/scripts/py/jev.py"
+   python3 "$JEV" same-finding --a <finding A file> --b <finding B file>
+   python3 "$JEV" finding --finding <finding file> --code <code excerpt file>
    ```
 
    Write each finding's text (agent, severity, `file:line`, description) and the

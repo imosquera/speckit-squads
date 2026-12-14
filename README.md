@@ -27,15 +27,15 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    subagent that produced it, and the raw stream-json is tee'd to <slug>.raw.jsonl for re-decoding;
                    a small, unambiguous change skips spec/clarify/plan/tasks and goes straight to implementation
                    (Step 2.5), keeping review + draft PR as the gates;
-                   on iOS, preflight's `check-target-repo.ts --kind` picks the scheme and a Simulator destination
-                   (sim-destination.ts, override SPECKIT_AUTOPILOT_SIM_DESTINATION) and gates with xcodebuild/swift
+                   on iOS, preflight's `check-target-repo.py --kind` picks the scheme and a Simulator destination
+                   (sim-destination.py, override SPECKIT_AUTOPILOT_SIM_DESTINATION) and gates with xcodebuild/swift
                    (needs full Xcode + a Simulator runtime), always with exactly one -destination (a project test
                    script that pins its own runs as is); web gates are unchanged
-  git/             Feature-branch + worktree (graph seeded at creation via seed-graph.ts, dependencies installed via install-deps.ts) + linked GitHub issue (incl. issue sync and p0..p3 / bug|feature triage labels), clean, PR (+ --draft), auto-commit hooks;
+  git/             Feature-branch + worktree (graph seeded at creation via seed-graph.py, dependencies installed via install-deps.py) + linked GitHub issue (incl. issue sync and p0..p3 / bug|feature triage labels), clean, PR (+ --draft), auto-commit hooks;
                    a PR is titled "#N: <spec H1>" and inherits the tracking issue's labels (pr_copy_labels) and carries an agent-session
                    footer with the `claude --resume` id, author and claude.ai link (pr_session_footer),
                    both read by the script from gh/git/env, never supplied by the agent;
-                   create-pr.ts works on the caller's checkout (a worktree, even via the main checkout's script path),
+                   create-pr.py works on the caller's checkout (a worktree, even via the main checkout's script path),
                    squashes from the later of its fork points off a freshly fetched origin/<base> and the local base,
                    refuses a script-in-one-worktree / cwd-in-another call, and takes --title / --body-file (#124);
                    a manual /speckit-git-issue with no linked issue first searches the existing issues (open and
@@ -44,27 +44,27 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    then runs /speckit-clarify and asks the
                    issue-shaped gaps (done-condition, repro, out-of-scope, layer) before creating — answers land
                    in spec.md, since the body is re-rendered from it on every sync (--no-clarify skips);
-                   the spec->body render is sync-issue-body.ts, not model-authored string surgery: it keeps the
+                   the spec->body render is sync-issue-body.py, not model-authored string surgery: it keeps the
                    human's original report verbatim below a <!-- speckit:original-report --> sentinel, carries the
                    work-breakdown block through, and refuses to write a body that would lose either;
                    a full-stack tracking issue is split into frontend(mock) / backend / wire-up children — the frontend one
                    is always mock-first (static fixtures, no network) and outranks its backend sibling in autopilot's picker,
                    while the wire-up child carries Blocked by: #fe, #be and the parent is labelled epic;
                    commit_exclude keeps CI-rebuilt artifacts (graphify-out/) off feature branches — one handler,
-                   scrub-commit-exclude.ts, called by create-pr/clean; auto-commit only holds them out of its commit (#109);
+                   scrub-commit-exclude.py, called by create-pr/clean; auto-commit only holds them out of its commit (#109);
                    --source-issue N binds a worktree to an existing issue in one call (no post-patching feature.json);
-                   /speckit-git-clean refuses every destructive step until verify-landed.ts proves the branch's work is
+                   /speckit-git-clean refuses every destructive step until verify-landed.py proves the branch's work is
                    on the base — a squash merge leaves no ancestry, so the branch's own touched paths (from its commit
                    history, minus commit_exclude) are compared against the fetched origin/<base> instead of a hand-typed
                    path list that differed every run (issue #49); UNKNOWN, or a check that cannot run at all, is a refusal;
-                   pr-supersede-check.ts <pr|branch> answers, before the base is merged into a stale PR, whether the base
+                   pr-supersede-check.py <pr|branch> answers, before the base is merged into a stale PR, whether the base
                    already shipped the work: base commits since the fork point under files the PR adds mean SUPERSEDED
                    (close it, or file the delta) — read-only, no worktree or install, UNKNOWN is not a pass (issue #101);
-                   `clean.ts --all` sweeps the repo: worktree-audit.ts emits one JSON record per worktree with a verdict
+                   `clean.py --all` sweeps the repo: worktree-audit.py emits one JSON record per worktree with a verdict
                    (landed / open-pr / closed-unmerged / no-pr-unpushed / in-use-by-another-session / …), only `landed`
                    (never an empty feature branch — `no-work` — nor a worktree on the base itself — `base-branch`)
                    is cleaned, everything declined is listed with its reason, and --force is refused (issue #100);
-                   install-deps.ts also runs CocoaPods, Carthage, `swift package resolve` and
+                   install-deps.py also runs CocoaPods, Carthage, `swift package resolve` and
                    `xcodebuild -resolvePackageDependencies` (after Node/Python, so React Native works), and the
                    XCODE_ARTIFACTS guard keeps untracked Xcode/SwiftPM artifacts out of auto-commits
   progress/        before_tasks/before_implement hooks for the progress-report preset (covers the two phases a replace-strategy preset clobbers)
@@ -91,11 +91,11 @@ presets/      # Spec Kit presets (template + command overrides)
   portfolio-audit/              Portfolio-wide analyze override
   worktree-isolation/           Forces /speckit-implement to run inside feature worktree
   implement-prelude-skills/     Invokes the ponytail:ponytail skill before /speckit-implement starts
-  parse-dont-validate/          constitution + plan + implement overrides enforcing "parse, don't validate" across TypeScript + Python, with a deterministic AST scan gate (oxc-parser; TypeScript only for now, Python behind `PDV_PYTHON=1`); the gate is one command, `scan --new-only`, and a scan that examined zero files exits 2/3/4 rather than looking clean
+  parse-dont-validate/          constitution + plan + implement overrides enforcing "parse, don't validate" across TypeScript + Python, with a deterministic AST scan gate (tree-sitter; TypeScript only for now, Python behind `PDV_PYTHON=1`); the gate is one command, `scan --new-only`, and a scan that examined zero files exits 2/3/4 rather than looking clean
   tdd-ios/                      tdd for Swift/ObjC/Metal: `swift test` or `xcodebuild test` on an iOS Simulator
   button-design-ios/            button-design against SwiftUI + Apple HIG, with a SwiftUI Button System
   parse-dont-validate-ios/      Swift-only lexer gate, rules PDV001–005 (Any/AnyObject, JSONSerialization etc.,
-                                Bool validators, as!, try!); needs only bun
+                                Bool validators, as!, try!); needs only python3
   library-research-ios/         library-research ordered Apple frameworks → apple/swift-* → Swift Package Index
   progress-report/           wraps the 5 cycle commands to keep a per-branch status card in ~/Code/agent-os current; a review pass that never ran is marked `skipped`, not `done` (pair with the progress extension for tasks/implement)
 ```
@@ -114,7 +114,7 @@ exists at `~/.config/typesafe/key` or `~/.typesafe_key`; `SPECKIT_JEV=off` turns
 off. Anything short of a confident answer falls back to the behaviour without Jev.
 Verdicts that would drop work (a Red call, a duplicate merge, a false-positive
 finding) stay in shadow mode until listed in `SPECKIT_JEV_AUTOMATE`. Details in
-`CLAUDE.md` under *Jev*; `bun scripts/selftest-jev.ts` is the check.
+`CLAUDE.md` under *Jev*; `python3 scripts/selftest-jev.py` is the check.
 
 ## Prerequisite: the Spec Kit CLI
 
@@ -128,7 +128,7 @@ uv tool install specify-cli --from git+https://github.com/github/spec-kit.git@v1
 
 This puts `specify` on your PATH (`~/.local/bin`). Check the [latest release](https://github.com/github/spec-kit/releases/latest) for the newest `vX.Y.Z`, and re-run the same command to upgrade. Verify with `specify --version`.
 
-`/speckit-plan` also needs **Python 3 with PyYAML**: core Spec Kit composes the preset plan templates with it, and without it `setup-plan` fails and every plan-phase preset is dropped. `./install.ts` and the autopilot preflight both check for it. Install with `python3 -m pip install pyyaml`, or point `SPECKIT_PYTHON_EXECUTABLE` at a Python that has it.
+`/speckit-plan` also needs **Python 3 with PyYAML**: core Spec Kit composes the preset plan templates with it, and without it `setup-plan` fails and every plan-phase preset is dropped. `./install.py` and the autopilot preflight both check for it. Install with `python3 -m pip install pyyaml`, or point `SPECKIT_PYTHON_EXECUTABLE` at a Python that has it.
 
 ## Install into a project
 
@@ -170,10 +170,10 @@ In an iOS project, install `tdd-ios`, `button-design-ios`, `parse-dont-validate-
 Or use the bundled script from inside the checkout:
 
 ```bash
-./install.ts /path/to/your/spec-kit-project           # language-neutral extensions and presets only
-./install.ts --ts /path/to/project                     # + the TypeScript/web presets
-./install.ts --ios /path/to/project                    # + the Swift/iOS presets
-./install.ts --force --ts --ios /path/to/project       # both, for a mixed project; --force refreshes
+./install.py /path/to/your/spec-kit-project           # language-neutral extensions and presets only
+./install.py --ts /path/to/project                     # + the TypeScript/web presets
+./install.py --ios /path/to/project                    # + the Swift/iOS presets
+./install.py --force --ts --ios /path/to/project       # both, for a mixed project; --force refreshes
 ```
 
 **Language presets are opt-in.** With no flag you get every extension and the presets that work in any
@@ -190,17 +190,18 @@ one copy each that serves every stack.
 
 `--dev` records this checkout as the install source, but it does **not** symlink: `specify` copies the
 directory into the project (`shutil.copytree`) for both presets and extensions. Edits made here are
-therefore **not** picked up live — re-run `./install.ts --force <project>` to refresh a consumer.
+therefore **not** picked up live — re-run `./install.py --force <project>` to refresh a consumer.
 
-The repo's own JavaScript tooling is TypeScript run by [bun](https://bun.sh) and typechecked by
-TypeScript 7: run `bun install` once in the checkout, then `bun run typecheck`. The install pre-flight
-runs the typecheck when bun and `node_modules` are present. The `parse-dont-validate` TypeScript scan
-needs only `bun` on PATH: it parses with a pinned `oxc-parser` from `~/.cache/speckit-squads/pdv`, so
+Every script in this repo is Python run by `python3` (3.11 or newer; `install.py` refuses to start
+on anything older), standard library only — there is nothing to install in the checkout and no
+typecheck step; the install pre-flight compiles every `.py` instead. The `parse-dont-validate`
+TypeScript scan parses with a pinned `tree-sitter` + `tree-sitter-typescript` from
+`~/.cache/speckit-squads/pdv`, filled on first use with `uv pip install --target` (fallback pip), so
 the consumer needs no `typescript` install (TS 7, TS 5 or none).
 
-`bun run test` runs every test. CI (`.github/workflows/ci.yml`) has one job, `test`.
+`python3 run-tests.py` runs every test. CI (`.github/workflows/ci.yml`) has one job, `test`.
 
-`install.ts` first runs `check-cli-usage.ts`, which aborts the install on two classes of
+`install.py` first runs `check-cli-usage.py`, which aborts the install on two classes of
 invented path. It verifies every `specify <verb>` a command file tells an agent to execute
 against the installed CLI's actual verbs, and it resolves every **script path** a command
 file names: each must exist on disk, be declared under its manifest's `provides.scripts:`,
@@ -211,15 +212,15 @@ empty in an ordinary interactive session, so the path starts at `/` and the call
 `PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"` — per block,
 because each bash call is its own shell.
 
-After installing, `install.ts` runs `scripts/gen-agent-index.ts`, which writes the command→script
+After installing, `install.py` runs `scripts/gen-agent-index.py`, which writes the command→script
 mapping for the items actually installed (so not the skipped twin) into the consumer as `.specify/extensions/AGENTS.md` plus a breadcrumb at
 `.specify/scripts/bash/README.md`. Extension scripts install to
 `.specify/extensions/<id>/scripts/…`, never into the flat core tree, and command names do
-not predict script names (`/speckit-git-feature` runs `create-new-feature.ts`) — so the
+not predict script names (`/speckit-git-feature` runs `create-new-feature.py`) — so the
 mapping has to travel with the install rather than live only in this repo's docs.
-`uninstall.ts` removes both generated files.
+`uninstall.py` removes both generated files.
 
-`install.ts` and `uninstall.ts` auto-discover every `extensions/*/extension.yml`, so new commands are included automatically once their manifest exists.
+`install.py` and `uninstall.py` auto-discover every `extensions/*/extension.yml`, so new commands are included automatically once their manifest exists.
 
 **Migrating from `spec-minimal` 1.x:** 2.0.0 is breaking — `spec-minimal` now only strips spec sections and holds the plan tree. The UI preview moved to the separate `spec-ui-preview` preset, and issue sync moved into the `git` extension. Install both to keep the 1.x behavior.
 
@@ -233,7 +234,7 @@ trip every single time.
 
 ## Authoring
 
-Edit the manifest (`extension.yml` / `preset.yml`) and the files under `commands/`, `templates/`, or `scripts/` in place. Because installs are copies rather than symlinks, re-run `./install.ts --force <project>` (or the matching `specify ... add --dev`) in any consuming project after *any* change — command text and scripts included, not just manifests.
+Edit the manifest (`extension.yml` / `preset.yml`) and the files under `commands/`, `templates/`, or `scripts/` in place. Because installs are copies rather than symlinks, re-run `./install.py --force <project>` (or the matching `specify ... add --dev`) in any consuming project after *any* change — command text and scripts included, not just manifests.
 
 ### Preset composition: `wrap` vs `replace`
 
@@ -252,7 +253,7 @@ Presets also can't declare lifecycle hooks (`before_*`/`after_*`); only extensio
 
 ### The `/speckit-implement` ordering contract
 
-Six presets target `speckit.implement`, so their install priorities are **load-bearing**. `install.ts` passes `--priority` for each; the map is `PRIORITY` there, read through `presetPriority()` (an `-ios` preset inherits its base's number) and must stay in sync with this table:
+Six presets target `speckit.implement`, so their install priorities are **load-bearing**. `install.py` passes `--priority` for each; the map is `PRIORITY` there, read through `preset_priority()` (an `-ios` preset inherits its base's number) and must stay in sync with this table:
 
 | Priority | Preset | Strategy | Role |
 |---|---|---|---|
@@ -267,7 +268,7 @@ Resulting execution order: worktree `cd` → progress card → prelude skills �
 
 `explicit-task-dependencies` stays `replace` because it genuinely substitutes wave-DAG subagent fan-out for the stock serial loop — wrapping it would execute every task twice. It sorts last so it becomes the base rather than swallowing the wrappers.
 
-If you install presets by hand rather than via `install.ts`, pass the same `--priority` values or the composition silently degrades.
+If you install presets by hand rather than via `install.py`, pass the same `--priority` values or the composition silently degrades.
 
 ### The `/speckit-constitution` stack
 

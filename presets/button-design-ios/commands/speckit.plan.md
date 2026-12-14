@@ -39,7 +39,7 @@ Read `## iOS Actions & Buttons` in `spec.md` first.
 
   ```bash
   PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-  bun "$PROJECT_DIR/.specify/presets/button-design-ios/scripts/ts/jev.ts" applies-ui --spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
+  python3 "$PROJECT_DIR/.specify/presets/button-design-ios/scripts/py/jev.py" applies-ui --spec "$SPECIFY_FEATURE_DIRECTORY/spec.md"
   ```
 
   Exit 0 with `decision: "applies"` → write `## iOS Button System` below from
@@ -113,7 +113,7 @@ After the entire core flow above has completed, and before reporting success:
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-bun "$PROJECT_DIR/.specify/presets/button-design-ios/scripts/ts/check-buttons.ts" plan "$SPECIFY_FEATURE_DIRECTORY"
+python3 "$PROJECT_DIR/.specify/presets/button-design-ios/scripts/py/check-buttons.py" plan "$SPECIFY_FEATURE_DIRECTORY"
 ```
 
 The check is read-only. Handle the exit code:

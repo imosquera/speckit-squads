@@ -23,7 +23,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - an explicit `--issue` number or `#<issue>` positional value
    - the current worktree (`git rev-parse --show-toplevel`)
 3. Derive `feature_directory` and the feature branch from git in the target worktree, and read `source_issue` from its `.specify/feature.json` when present. The worktree path is never read from a file — doing so is how this command used to be pointed at the *previous* feature's worktree (issue #33).
-4. Before **any** destructive step, run `verify-landed.ts <branch>` and refuse on a non-zero exit unless `--force` was passed. Never re-derive this check by hand: this repo squash-merges, and a squash breaks ancestry, so `git branch -d`, `git branch --merged` and `git merge-base --is-ancestor` all report "not merged" for work that is safely on the base. The script answers the question once, tree-wide, against the exclusions `commit_exclude` already declares — a hand-typed path list differs every run and a run that omits a path deletes a branch holding work in it (issue #49). `UNKNOWN` is a refusal, not a pass.
+4. Before **any** destructive step, run `verify-landed.py <branch>` and refuse on a non-zero exit unless `--force` was passed. Never re-derive this check by hand: this repo squash-merges, and a squash breaks ancestry, so `git branch -d`, `git branch --merged` and `git merge-base --is-ancestor` all report "not merged" for work that is safely on the base. The script answers the question once, tree-wide, against the exclusions `commit_exclude` already declares — a hand-typed path list differs every run and a run that omits a path deletes a branch holding work in it (issue #49). `UNKNOWN` is a refusal, not a pass.
 5. If the target worktree has uncommitted changes:
    - abort with a file list unless `--force` was passed
    - when `--force` is passed, discard tracked and untracked changes before removal
@@ -38,15 +38,15 @@ When the request is repo-wide — "clean up merged worktrees and branches" — r
 
 ```bash
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
-bun "$PROJECT_DIR/.specify/extensions/git/scripts/ts/clean.ts" --all --dry-run   # list only
-bun "$PROJECT_DIR/.specify/extensions/git/scripts/ts/clean.ts" --all             # clean every `landed` worktree
+python3 "$PROJECT_DIR/.specify/extensions/git/scripts/py/clean.py" --all --dry-run   # list only
+python3 "$PROJECT_DIR/.specify/extensions/git/scripts/py/clean.py" --all             # clean every `landed` worktree
 ```
 
-`clean.ts --all` runs `worktree-audit.ts`, which prints one JSON record per worktree — `{path, branch, pr, prState, mergedAt, landedOnBase, dirty, ahead, behind, unpushed, verdict, reason}` — and cleans **only** the `landed` ones, each through the same single-target path as above (steps 4–8, so the landed check and the dirty check run again at deletion time). Everything else is listed as `declined <path> [<branch>]: <verdict> — <reason>`; relay that list to the user and do not clean those by hand.
+`clean.py --all` runs `worktree-audit.py`, which prints one JSON record per worktree — `{path, branch, pr, prState, mergedAt, landedOnBase, dirty, ahead, behind, unpushed, verdict, reason}` — and cleans **only** the `landed` ones, each through the same single-target path as above (steps 4–8, so the landed check and the dirty check run again at deletion time). Everything else is listed as `declined <path> [<branch>]: <verdict> — <reason>`; relay that list to the user and do not clean those by hand.
 
 | verdict | meaning | cleaned by `--all` |
 | --- | --- | --- |
-| `landed` | `verify-landed.ts` proved the content is on the base | yes |
+| `landed` | `verify-landed.py` proved the content is on the base | yes |
 | `no-work` | no commits past the base and no merged PR — a feature that has not started; "landed" by ancestry only, and cleaning it would close its open tracking issue | no |
 | `open-pr` | a PR is still open — deleting the branch closes it | no |
 | `closed-unmerged` | PR closed without merging; deleting throws the work away | no — needs a human |
@@ -62,10 +62,10 @@ Precedence is top-down in the script header: structural refusals, then `dirty`, 
 
 ## Execution
 
-- **Bash**: `bun .specify/extensions/git/scripts/ts/clean.ts [--force|-f] [--base <ref>] [--worktree <path>] [--spec <path>] [--issue <number>] [target]`
-- **Bash** (repo-wide sweep): `bun .specify/extensions/git/scripts/ts/clean.ts --all [--dry-run] [--base <ref>]` — exit 0 when every `landed` worktree was cleaned (declines are not failures), 1 when one could not be or the audit could not run
-- **Bash** (the audit on its own): `bun .specify/extensions/git/scripts/ts/worktree-audit.ts [--base <ref>] [--repo <dir>] [--no-fetch]` — one JSON record per line; exit 0 when the audit ran, 2 when it could not
-- **Bash** (the landed check on its own, e.g. before deleting a branch by hand): `bun .specify/extensions/git/scripts/ts/verify-landed.ts <branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--json]` — exit 0 `LANDED`, 1 `NOT-LANDED`, 2 `UNKNOWN`
+- **Bash**: `python3 .specify/extensions/git/scripts/py/clean.py [--force|-f] [--base <ref>] [--worktree <path>] [--spec <path>] [--issue <number>] [target]`
+- **Bash** (repo-wide sweep): `python3 .specify/extensions/git/scripts/py/clean.py --all [--dry-run] [--base <ref>]` — exit 0 when every `landed` worktree was cleaned (declines are not failures), 1 when one could not be or the audit could not run
+- **Bash** (the audit on its own): `python3 .specify/extensions/git/scripts/py/worktree-audit.py [--base <ref>] [--repo <dir>] [--no-fetch]` — one JSON record per line; exit 0 when the audit ran, 2 when it could not
+- **Bash** (the landed check on its own, e.g. before deleting a branch by hand): `python3 .specify/extensions/git/scripts/py/verify-landed.py <branch> [--base <ref>] [--repo <dir>] [--exclude <path>]... [--json]` — exit 0 `LANDED`, 1 `NOT-LANDED`, 2 `UNKNOWN`
 
 ## Graceful Degradation
 

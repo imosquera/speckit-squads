@@ -130,7 +130,7 @@ uv tool install specify-cli --from git+https://github.com/github/spec-kit.git@v1
 
 This puts `specify` on your PATH (`~/.local/bin`). Check the [latest release](https://github.com/github/spec-kit/releases/latest) for the newest `vX.Y.Z`, and re-run the same command to upgrade. Verify with `specify --version`.
 
-`/speckit-plan` also needs **Python 3 with PyYAML**: core Spec Kit composes the preset plan templates with it, and without it `setup-plan` fails and every plan-phase preset is dropped. `./install.py` and the autopilot preflight both check for it. Install with `python3 -m pip install pyyaml`, or point `SPECKIT_PYTHON_EXECUTABLE` at a Python that has it.
+`/speckit-plan` also needs **Python 3 with PyYAML**: core Spec Kit composes the preset plan templates with it, and without it `setup-plan` fails and every plan-phase preset is dropped. `./install.py` installs it when missing (`python3 -m pip install --user pyyaml` into the interpreter core will use, with `--break-system-packages` for Homebrew-style Pythons) and warns if that fails; the autopilot preflight checks for it. Install by hand with `python3 -m pip install pyyaml`, or point `SPECKIT_PYTHON_EXECUTABLE` at a Python that has it.
 
 ## Install into a project
 

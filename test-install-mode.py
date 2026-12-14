@@ -8,7 +8,7 @@ import sys
 # No __pycache__/ beside manifest.py (a consumer commits .specify/).
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
-from manifest import plan_python, preset_priority, select_presets  # noqa: E402
+from manifest import plan_python, preset_priority, select_presets, yaml_target  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -81,6 +81,11 @@ eq(plan_python({"SPECKIT_PYTHON_EXECUTABLE": "/v/py"}, fake({"/v/py": py3yaml, "
 eq(plan_python({"SPECKIT_PYTHON": "/v/py"}, fake({"/v/py": py3, "python3": py3yaml})), "python3", "override without yaml falls back")
 eq(plan_python({}, fake({})), None, "no python at all")
 eq(plan_python({"SPECKIT_PYTHON": "/v/py2"}, fake({"/v/py2": ["import yaml"], "python3": py3})), None, "python 2 override skipped, as core does")
+# yaml_target: the interpreter install.py puts PyYAML into
+eq(yaml_target({}, fake({"python3": py3, "python": py3})), "python3", "target: python3 first")
+eq(yaml_target({"SPECKIT_PYTHON": "/v/py"}, fake({"/v/py": py3, "python3": py3})), "/v/py", "target: a python 3 override")
+eq(yaml_target({"SPECKIT_PYTHON": "/v/py2"}, fake({"/v/py2": [], "python": py3})), "python", "target: python 2 override skipped")
+eq(yaml_target({}, fake({})), None, "target: none")
 
 if failures:
     print(f"{failures} failure(s)", file=sys.stderr)

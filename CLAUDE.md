@@ -108,28 +108,32 @@ Both scripts auto-discover every directory under `extensions/` and `presets/` th
 Both require a `<project-dir>` argument — there is no implicit `$PWD` default, so you can't accidentally install into the wrong place.
 
 ```bash
-./install.py [--force] [--ts] [--ios] /path/to/spec-kit-project
+./install.py [--force] [--ts] [--ios] [--go] /path/to/spec-kit-project
 ./uninstall.py /path/to/spec-kit-project
 ```
 
 **Language presets are opt-in; with no flag the installer installs only what is
 language-neutral** — every extension and every preset that is not one member of a
-TypeScript/Swift pair. `--ts` adds the TypeScript/web presets (`tdd`,
+language group. `--ts` adds the TypeScript/web presets (`tdd`,
 `parse-dont-validate`, `button-design`, `library-research`), `--ios` their `-ios` Swift
-twins, and `--ts --ios` both sets, for a mixed project (e.g. `~/Code/beadbits`: an Xcode
-app plus a TypeScript Firebase backend). Nothing is detected, prompted for or saved: the
+twins, `--go` their `-go` Go twins (no `button-design-go`: Go rarely ships a UI), and
+any combination installs each selected set, for a mixed project (e.g. `~/Code/beadbits`:
+an Xcode app plus a TypeScript Firebase backend). Groups are derived from the suffixes
+(`SUFFIXES` in `scripts/manifest.py`), never a hand-kept list. Nothing is detected, prompted for or saved: the
 flags are the whole choice, so pass them again on every `--force` refresh — a run without
 them leaves already-installed language presets alone (noted as not refreshed), never
 uninstalls them. Each pair is built to coexist — the two members are similar but not the
 same, one per platform: they compose as `wrap` layers at the same priority
-(`preset_priority()` gives an `-ios` preset its base's number: tdd 11,
+(`preset_priority()` gives an `-ios`/`-go` preset its base's number: tdd 11,
 parse-dont-validate 9), each gate checks only its own language, and each layer writes
-only its own sections — the constitution principles are `Parse, Don't Validate` and
-`Parse, Don't Validate — Swift`, the button sections `## Actions & Buttons` /
-`## Button System` and their `## iOS …` twins, and each library-research layer owns one
-section of the shared `research.md`. With exactly one of the flags, `--force` removes the
-other member of each pair, which is how a project switches. An `-ios` preset with no base
-installs under `--ios`. `gen-agent-index.py` indexes only
+only its own sections — the constitution principles are `Parse, Don't Validate`,
+`Parse, Don't Validate — Swift` and `Parse, Don't Validate — Go`, the button sections
+`## Actions & Buttons` / `## Button System` and their `## iOS …` twins, and each
+library-research layer owns one section of the shared `research.md`. Under `--force`,
+an installed member that was **not** selected is removed from every group that has a
+selected member — which is how a project switches, and which means `--ts --ios --force`
+removes the `-go` members (before Go, `--ts --ios` removed nothing). An `-ios`/`-go`
+preset with no base belongs to its language alone and is never removed by another flag. `gen-agent-index.py` indexes only
 installed items. Extensions are not twinned; one copy serves every stack.
 
 Every install uses `specify ... add --dev <repo-path>`. **`--dev` installs from this repo; it does not symlink**, and it does not remember the path either: the consumer's `.specify/{extensions,presets}/.registry` entry says only `"source": "local"`, plus version, hash, priority and `installed_at`. Verified in the installed specify-cli:
@@ -153,8 +157,8 @@ registration. `source` is this repo's **main** checkout (from `git rev-parse
 `$HOME` as `~` because consumers commit `.specify/`. `items["extensions/<id>"|"presets/<id>"]`
 is `{commit, dirty, flags}`. Each item this run copied gets the current commit. An
 installed item it did not copy (a plain run's "already installed", or a language preset
-skipped for lack of `--ts`/`--ios`) keeps its entry, or gets `commit: ""` (unknown), so
-the check can never call it current. A removed TS/iOS counterpart loses its entry.
+skipped for lack of `--ts`/`--ios`/`--go`) keeps its entry, or gets `commit: ""` (unknown), so
+the check can never call it current. A removed unselected group member loses its entry.
 Entries survive a change of `source`: commit hashes do not depend on the clone. The
 file is ours, outside both `.registry` files, so no `specify add` or `remove` rewrites
 it; `install.py` writes it via a temp file and rename and skips it when `git` is
@@ -919,11 +923,17 @@ on first run in a project that still tracks it, so the migration is automatic.
 - `button-design-ios` — `button-design` against a SwiftUI/HIG table, with a SwiftUI Button System
 - `parse-dont-validate-ios` — 2.0.0: a Swift-only lexer gate, rules PDV001–005 (`Any`/`AnyObject`, `JSONSerialization` etc., `Bool` validators, `as!`, `try!`); needs only `python3`. `./test-pdv-ios-changeset.py` is the check
 - `library-research-ios` — `library-research` searching Apple frameworks, then `apple/swift-*` packages, then Swift Package Index
+- `tdd-go` — `tdd` for Go: `go test ./...` per module (no `-race` unless the project's own entry point passes it); a compile error, `undefined:` included, is never Red; `check-tests-accompany.py` judges `.go` only (`*_test.go` vs production, generated/`vendor/`/`testdata/` excluded). `selftest-tdd.py` is the check
+- `parse-dont-validate-go` — a Go-only Python lexer gate, like the Swift one; needs only `python3`. Rules PDV001–004: `any`/`interface{}` outside type-parameter lists, stray `json`/`xml`/`yaml` decoding (matched through the file's import names), `bool` validators (flagged everywhere), unchecked `x.(T)`. Parser modules (packages `parse`/`parser`/`codec`/`dto`/`wire`, `*_parse.go`/`*_codec.go`, and any `UnmarshalJSON`/`Text`/`YAML`/`XML` method body) are exempt from all but PDV003; its plan layer owns `## Parse Boundaries — Go`; `_test.go`, generated files, `vendor/` and `testdata/` are never scanned; `// parse-dont-validate: allow PDVxxx` waives one. Same `scan --new-only` and 2/3/4 exits as the others. `./test-pdv-go-changeset.py` is the check
+- `library-research-go` — `library-research` searching the Go standard library, then `golang.org/x/*`, then pkg.go.dev; the stdlib wins a close call. Writes `## Library research — Go`, and nothing at all in a project with no Go
 
-**iOS in the extensions** (one copy each, serving both kinds of project):
+**iOS and Go in the extensions** (one copy each, serving every kind of project):
 - `git` — `install-deps.py` adds CocoaPods, Carthage, `swift package resolve` and `xcodebuild -resolvePackageDependencies`, running Node/Python first and iOS after (for React Native). The `XCODE_ARTIFACTS` guard (`DerivedData/`, `.build/`, `xcuserdata/`, `*.xcuserstate`, `.swiftpm/xcode/xcuserdata/`, `Pods/`, `*.xcresult`) keeps untracked artifacts out of auto-commits in every project, and initialize-repo writes them to `.gitignore`; already-tracked paths are left alone.
 - `review` — 2.2.0: Swift/iOS checklist subsections, a `languages:` line from the coordinator, and an `ignored_files` JSON key for Xcode churn.
 - `autopilot` — preflight runs `check-target-repo.py --kind`. On iOS it resolves the scheme and a destination via `sim-destination.py` (override: `SPECKIT_AUTOPILOT_SIM_DESTINATION`) and gates with xcodebuild/swift; needs full Xcode plus a Simulator runtime. A project's own test entry point (`package.json` `test`, Makefile target, constitution) replaces the test line only if it drives xcodebuild/`swift test`, and xcodebuild always gets exactly one `-destination`: run one that pins its own as is, pass `$DEST` to one that takes it (issue #139). `sim-destination.py` warns on stderr when the entry point pins one. Web gates are unchanged.
+- `git` (Go) — `install-deps.py` runs `go mod download` per tracked `go.mod` with a tracked `go.sum` beside it (once at a tracked `go.work` root): without a `go.sum` there is nothing pinned, and the download would write one into the fresh worktree, alongside Node/Python; the module cache is machine-wide, so there is no base-checkout marker. No `go` on PATH is a skip, as for every tool.
+- `autopilot` (Go) — `check-target-repo.py --kind` adds one `KIND: go <dir>/go.mod` line per module after the iOS line — from `git ls-files`, at any depth, unlike the depth-3 iOS walk — with ` GOWORK=off` on a module under a `go.work` that does not `use` it (`./...` fails in workspace mode there). A repo with Go lines but no iOS line still gets the XcodeGen/Tuist generator check, and each module gates with `go vet ./... && go test ./...`; a project entry point replaces only the `go test` half, and only if it runs `go test`. A mixed repo runs every stack's gates on its own part. `selftest-check-target-repo.py` is the check.
+- `review` (Go) — 2.5.0: `### Go` checklist subsections, `languages: Go (go 1.xx)` from the nearest `go.mod`, Go cut gates (`go build`/`vet`/`test`, `gofmt -l`), and a vendored tree goes to `ignored_files` only when its `vendor/modules.txt` changed too (`go mod vendor` churn); `go.mod`/`go.sum` are always reviewed.
 
 `spec-minimal` 2.0.0 is a breaking split: UI preview → `spec-ui-preview`, issue sync → the `git` extension. See the migration note in `README.md`.
 

@@ -3,7 +3,7 @@
 of the way: no manifest is a silent no-op, a failing package manager never fails the
 caller, and a directory the base checkout never installed is never installed (#51).
 Cases 1-10 are Node/Python; 11-17 iOS (CocoaPods, Carthage, SwiftPM packages, an Xcode
-app's SwiftPM graph); 18-19 a React Native app that needs both.
+app's SwiftPM graph); 18-19 a React Native app that needs both; 20-24 Go modules.
 Usage: ./test-worktree-deps.py
 """
 import os
@@ -368,6 +368,83 @@ try:
     check("rn-failing", "exit code", "0", str(rc))
     contains("rn-failing", "FAILED in .: npm ci", out)
     contains("rn-failing", f"{WT}/ios pod install", calls())
+
+    # ---- Go: a tracked go.mod is the signal (the module cache is machine-wide)
+    GOMOD = {"go.mod": "module example.com/x\n\ngo 1.22\n", "go.sum": ""}
+
+    print("20. a tracked go.mod -> go mod download there, no base marker needed; vendor/ and testdata/ skipped")
+    REPO = make_repo(
+        "go-mods",
+        {
+            **GOMOD,
+            "tools/go.mod": "module example.com/tools\n",
+            "tools/go.sum": "",
+            "nosum/go.mod": "module example.com/nosum\n",
+            "vendor/example.com/dep/go.mod": "module example.com/dep\n",
+            "internal/testdata/fixture/go.mod": "module example.com/fixture\n",
+        },
+    )
+    WT = add_wt(REPO)
+    reset_calls()
+    fake_bin(f"{TMP}/bin20", "go", 0)
+    out, rc = run([WT], with_bin(f"{TMP}/bin20"))
+    check("go-mods", "exit code", "0", str(rc))
+    contains("go root", f"{WT} go mod download", calls())
+    contains("go tools", f"{WT}/tools go mod download", calls())
+    absent("go vendor", "vendor", calls())
+    absent("go testdata", "testdata", calls())
+    absent("go no go.sum", "nosum", calls())
+    check("go-mods", "downloads twice", "2", str(len(lines())))
+
+    print("21. a tracked go.work covers its modules: one download at its directory")
+    REPO = make_repo(
+        "go-work",
+        {
+            "go.work": "go 1.22\n\nuse (\n\t./a\n\t./b\n)\n",
+            "a/go.mod": "module example.com/a\n",
+            "b/go.mod": "module example.com/b\n",
+        },
+    )
+    WT = add_wt(REPO)
+    reset_calls()
+    fake_bin(f"{TMP}/bin21", "go", 0)
+    out, rc = run([WT], with_bin(f"{TMP}/bin21"))
+    check("go-work", "exit code", "0", str(rc))
+    check("go-work", "one download at the root", f"{WT} go mod download", "|".join(lines()))
+
+    print("22. go missing from PATH -> named, not run, still exit 0")
+    WT = add_wt(make_repo("go-notool", GOMOD))
+    out, rc = run([WT], {"PATH": "/nonexistent-bin-dir:/usr/bin:/bin"})
+    check("go-no-tool", "exit code", "0", str(rc))
+    contains("go-no-tool", ".(go)", out)
+
+    print("23. a failing go mod download reports but does not fail the caller; SPECKIT_SKIP_INSTALL=1 skips it")
+    reset_calls()
+    fake_bin(f"{TMP}/bin23", "go", 1)
+    out, rc = run([f"{TMP}/go-mods.wt"], with_bin(f"{TMP}/bin23"))
+    check("go-failing", "exit code", "0", str(rc))
+    contains("go-failing", "FAILED in .: go mod download", out)
+    reset_calls()
+    out, rc = run([f"{TMP}/go-mods.wt"], {"SPECKIT_SKIP_INSTALL": "1", **with_bin(f"{TMP}/bin23")})
+    check("go-skip", "exit code", "0", str(rc))
+    check("go-skip", "ran no installer", "", calls())
+
+    print("24. Go runs with Node before iOS: go and npm in phase 0, pod after")
+    REPO = make_repo(
+        "go-mixed",
+        {**PKG, "package-lock.json": "", "server/go.mod": "module example.com/server\n", "server/go.sum": "", "ios/Podfile.lock": "x\n"},
+    )
+    node_modules(REPO, ".")
+    installed(REPO, "ios/Pods")
+    WT = add_wt(REPO)
+    reset_calls()
+    for t in ("npm", "go", "pod"):
+        fake_bin(f"{TMP}/bin24", t, 0)
+    out, rc = run([WT], with_bin(f"{TMP}/bin24"))
+    check("go-mixed", "exit code", "0", str(rc))
+    check("go-mixed", "pod runs last", f"{WT}/ios pod install", lines()[-1] if lines() else "")
+    contains("go-mixed", f"{WT}/server go mod download", calls())
+    contains("go-mixed", "installing dependencies in 3 directories", out)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

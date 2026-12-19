@@ -3,12 +3,13 @@
 # `specify ... add --dev`. --dev COPIES the directory (no symlink), so edits here
 # are not live: re-run with --force after changing anything to refresh the target.
 #
-# Every extension and every language-neutral preset always installs. The paired
-# language presets are opt-in: --ts installs the TypeScript ones, --ios the Swift
-# (`X-ios`) ones, both flags both sets (a mixed project, e.g. an Xcode app with a
-# TypeScript backend); see select_presets() in scripts/manifest.py.
+# Every extension and every language-neutral preset always installs. The language
+# presets are opt-in: --ts installs the TypeScript ones (`X`), --ios the Swift
+# (`X-ios`) ones, --go the Go (`X-go`) ones, and any combination those sets (a mixed
+# project, e.g. an Xcode app with a TypeScript backend); see select_presets() in
+# scripts/manifest.py.
 #
-# Usage: ./install.py [--force] [--ts] [--ios] <project-dir>
+# Usage: ./install.py [--force] [--ts] [--ios] [--go] <project-dir>
 import os
 import re
 import subprocess
@@ -26,7 +27,7 @@ REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 # No __pycache__/ beside manifest.py (a consumer commits .specify/).
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO_DIR, "scripts"))
-from manifest import KINDS, manifests, plan_python, preset_priority, select_presets, yaml_target  # noqa: E402
+from manifest import KINDS, LANGUAGE_FLAGS, LANGUAGES, manifests, plan_python, preset_flag, preset_priority, select_presets, yaml_target  # noqa: E402
 
 sys.path.insert(0, os.path.join(REPO_DIR, "extensions/autopilot/scripts/py"))
 from install_stamp import STAMP, node_homedir, parse_stamp, stamp_text, tildify, update_stamp  # noqa: E402
@@ -37,11 +38,14 @@ sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 PY = sys.executable
 ME = os.path.basename(sys.argv[0] if sys.argv and sys.argv[0] else "install.py")
-USAGE = f"""usage: {ME} [--force|-f] [--ts] [--ios] <project-dir>
+USAGE = f"""usage: {ME} [--force|-f] [--ts] [--ios] [--go] <project-dir>
   --ts        install the TypeScript presets
-  --ios       install the Swift presets
-  --ts --ios  install both sets, for a mixed project
-  neither     only the language-neutral extensions and presets"""
+  --ios       install the Swift presets (X-ios)
+  --go        install the Go presets (X-go)
+  any combination installs those sets, for a mixed project
+  none        only the language-neutral extensions and presets
+  --force also removes the unselected members of each language group that has a
+  selected member (--ts --force removes tdd-ios and tdd-go)"""
 
 
 def usage_error(msg):
@@ -51,8 +55,7 @@ def usage_error(msg):
 
 
 force = False
-ts_flag = False
-ios_flag = False
+languages = set()  # selected stacks: a subset of LANGUAGES
 project_arg = ""
 for arg in sys.argv[1:]:
     if arg in ("-h", "--help"):
@@ -60,10 +63,8 @@ for arg in sys.argv[1:]:
         sys.exit(0)
     elif arg in ("-f", "--force"):
         force = True
-    elif arg == "--ts":
-        ts_flag = True
-    elif arg == "--ios":
-        ios_flag = True
+    elif arg in ("--ts", "--ios", "--go"):
+        languages.add(arg[2:])
     elif arg.startswith("-"):
         usage_error(f"unknown flag: {arg}")
     else:
@@ -101,9 +102,9 @@ if not _path_py_ok:
     )
 
 # No flag installs only the language-neutral items: every extension, and the
-# presets that are not one member of a TypeScript/Swift pair.
-STACK = "both" if ts_flag and ios_flag else "ts" if ts_flag else "ios" if ios_flag else "none"
-print(f"==> stack: {'language-neutral only (pass --ts and/or --ios for the language presets)' if STACK == 'none' else STACK}")
+# presets that are not a member of a TypeScript/Swift/Go group.
+SELECTED = [lang for lang in LANGUAGES if lang in languages]
+print(f"==> stack: {'+'.join(SELECTED) if SELECTED else 'language-neutral only (pass --ts, --ios and/or --go for the language presets)'}")
 
 # Pre-flight: CLI verbs, script paths, Python syntax.
 if subprocess.run([PY, os.path.join(REPO_DIR, "check-cli-usage.py")]).returncode != 0:
@@ -117,8 +118,9 @@ if subprocess.run([PY, os.path.join(REPO_DIR, "check-cli-usage.py")]).returncode
 #   5 worktree-isolation (the cd precedes every write), 7 progress-report,
 #   8 implement-prelude-skills, 9 parse-dont-validate (also orders the
 #   /speckit-constitution pair), 11 tdd, 20 explicit-task-dependencies.
-# Everything else installs at the CLI default of 10. An `X-ios` preset takes X's
-# number (preset_priority), so tdd-ios is 11 and parse-dont-validate-ios is 9.
+# Everything else installs at the CLI default of 10. An `X-ios` or `X-go` preset
+# takes X's number (preset_priority), so tdd-ios/tdd-go are 11 and
+# parse-dont-validate-ios/-go are 9.
 PRIORITY = {
     "worktree-isolation": 5,
     "progress-report": 7,
@@ -151,7 +153,7 @@ def indent_err(out):
 stamped = []
 unstamped = []
 kept = {}
-run_flags = [*(["--ts"] if ts_flag else []), *(["--ios"] if ios_flag else [])]
+run_flags = [LANGUAGE_FLAGS[lang] for lang in SELECTED]
 
 
 def install_one(kind, name, src, priority=None):
@@ -186,9 +188,9 @@ def install_one(kind, name, src, priority=None):
 
 
 def remove_counterpart(other):
-    """--force only: de-register the other member of a TypeScript/iOS pair if it is
-    installed, so switching stacks never leaves both wrappers of one command in place.
-    Never called for "both", which has no counterparts."""
+    """--force only: de-register an unselected member of a language group if it is
+    installed, so switching stacks never leaves two wrappers of one command in place.
+    A no-op when it is not installed (another member already removed it)."""
     if not os.path.isdir(os.path.join(".specify/presets", other)):
         return True
     out, rc = specify(["preset", "remove", other])
@@ -202,7 +204,8 @@ def remove_counterpart(other):
 
 
 exit_code = 0
-skipped = set()  # presets of the other stack: no post-install either
+skipped = set()  # presets of unselected stacks: no post-install either
+warned = set()  # unselected members already warned about (one warning per preset)
 for kind, manifest in KINDS:
     ids = [m["id"] for m in manifests(REPO_DIR, kind, manifest)]
     if kind == "extensions":
@@ -211,32 +214,34 @@ for kind, manifest in KINDS:
             if not install_one("extension", i, os.path.join(REPO_DIR, kind, i) + "/"):
                 exit_code = 1
         continue
-    sel = select_presets(ids, STACK)
-    install, skip, counterpart = sel["install"], sel["skip"], sel["counterpart"]
+    sel = select_presets(ids, languages)
+    install, skip, counterparts = sel["install"], sel["skip"], sel["counterparts"]
     skipped.update(skip)
-    # ts skips the iOS set, ios the TypeScript set, both skips nothing.
+    # Each unselected language's presets are skipped; all three flags skip nothing.
     if skip:
-        print(f"==> skipping presets (stack {STACK}): {', '.join(skip)}")
-    # A skip never uninstalls: language presets from an earlier --ts/--ios run stay,
-    # as the stale snapshot they are, until an install with the flag refreshes them.
-    stale = [i for i in skip if os.path.isdir(os.path.join(".specify/presets", i))]
+        print(f"==> skipping presets (stack {'+'.join(SELECTED) or 'none'}): {', '.join(skip)}")
+    # A skip never uninstalls: language presets from an earlier --ts/--ios/--go run
+    # stay, as the stale snapshot they are, until an install with the flag refreshes
+    # them — unless --force removes them below as an unselected group member.
+    # Under --force, the members removed below are not "left as is": leave them out.
+    doomed = {o for i in install for o in counterparts.get(i, [])} if force else set()
+    stale = [i for i in skip if i not in doomed and os.path.isdir(os.path.join(".specify/presets", i))]
     if stale:
-        print(f"  note: already installed, left as is and not refreshed: {', '.join(stale)} (pass --ts/--ios to refresh)")
+        print(f"  note: already installed, left as is and not refreshed: {', '.join(stale)} (pass --ts/--ios/--go to refresh)")
     for i in stale:
-        kept[f"presets/{i}"] = ["--ios" if i.endswith("-ios") else "--ts"]
+        kept[f"presets/{i}"] = [preset_flag(i, ids)]
     for i in install:
         prio = preset_priority(PRIORITY, i)
         print(f"==> preset: {i} (priority {prio})")
         if not install_one("preset", i, os.path.join(REPO_DIR, kind, i) + "/", prio):
             exit_code = 1
-        other = counterpart.get(i)
-        if other is None:
-            continue
-        if force:
-            if not remove_counterpart(other):
-                exit_code = 1
-        elif os.path.isdir(os.path.join(".specify/presets", other)):
-            print(f"  warning: {other} (other stack) is also installed; re-run with --force to remove it")
+        for other in counterparts.get(i, []):
+            if force:
+                if not remove_counterpart(other):
+                    exit_code = 1
+            elif other not in warned and os.path.isdir(os.path.join(".specify/presets", other)):
+                warned.add(other)
+                print(f"  warning: {other} (unselected stack) is also installed; re-run with --force to remove it")
 
 # Harness wiring `specify` cannot do (.claude/settings.json, CLAUDE.md): any item
 # may ship scripts/py/post-install.py <project-dir>. Auto-discovered.

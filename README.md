@@ -75,6 +75,7 @@ extensions/   # Spec Kit extensions (commands + hooks)
                    comments, tests, errors, types, simplify (ponytail review + audit; cuts applied unless --no-fix).
                    2.0.0 removes /speckit-review-pr — use /speckit-review-run --pr N;
                    2.2.0 adds Swift/iOS checklists, a `languages:` line, and `ignored_files` for Xcode churn;
+                   2.5.0 adds Go checklists, Go in `languages:`, and `go mod vendor` churn in `ignored_files`;
                    2.3.0 re-reads its own fixes once: a delta review of the files the fixes changed (pre-fix
                    snapshot vs working tree), findings reported under their own heading and never applied
   stale-tasks-guard/  before_implement hook that halts /speckit-implement when spec.md is newer than tasks.md (--force bypasses)
@@ -99,6 +100,10 @@ presets/      # Spec Kit presets (template + command overrides)
   parse-dont-validate-ios/      Swift-only lexer gate, rules PDV001–005 (Any/AnyObject, JSONSerialization etc.,
                                 Bool validators, as!, try!); needs only python3
   library-research-ios/         library-research ordered Apple frameworks → apple/swift-* → Swift Package Index
+  tdd-go/                       tdd for Go: `go test ./...`; a compile error is never Red
+  parse-dont-validate-go/       Go-only Python lexer gate: any/interface{}, stray json/xml/yaml
+                                decoding, bool validators, unchecked x.(T); parser packages and _test.go exempt
+  library-research-go/          library-research ordered Go stdlib → golang.org/x → pkg.go.dev
   progress-report/           wraps the 5 cycle commands to keep a per-branch status card in ~/Code/agent-os current; a review pass that never ran is marked `skipped`, not `done` (pair with the progress extension for tasks/implement)
 ```
 
@@ -175,19 +180,22 @@ Or use the bundled script from inside the checkout:
 ./install.py /path/to/your/spec-kit-project           # language-neutral extensions and presets only
 ./install.py --ts /path/to/project                     # + the TypeScript/web presets
 ./install.py --ios /path/to/project                    # + the Swift/iOS presets
+./install.py --go /path/to/project                     # + the Go presets
 ./install.py --force --ts --ios /path/to/project       # both, for a mixed project; --force refreshes
 ```
 
 **Language presets are opt-in.** With no flag you get every extension and the presets that work in any
 language. `--ts` adds `tdd`, `parse-dont-validate`, `button-design` and `library-research`; `--ios` their
-`-ios` Swift versions; `--ts --ios` both sets, for a mixed project (for example an Xcode app plus a
+`-ios` Swift versions; `--go` the `-go` Go versions (tdd, parse-dont-validate, library-research);
+any combination installs each set, for a mixed project (for example an Xcode app plus a
 TypeScript Firebase backend). The two members of each pair are similar but not the same — one per
 platform — and coexist: they compose as `wrap` layers at the same priority (tdd 11, parse-dont-validate
 9), each gate checks only its own language, and each writes only its own sections (`## Actions & Buttons`
 vs `## iOS Actions & Buttons`, its own part of `research.md`, `Parse, Don't Validate` vs
-`Parse, Don't Validate — Swift`). Nothing is detected or remembered, so pass the same flags on every
-refresh: a run without them leaves installed language presets as they are (and says so). With exactly
-one flag, `--force` removes the other member of each pair, so it is how you switch. The extensions have
+`Parse, Don't Validate — Swift` vs `Parse, Don't Validate — Go`). Nothing is detected or remembered, so pass the same flags on every
+refresh: a run without them leaves installed language presets as they are (and says so). With
+`--force`, an installed member you did not select is removed, so it is how you switch — and so
+`--force --ts --ios` drops installed `-go` presets. The extensions have
 one copy each that serves every stack.
 
 `--dev` installs from this checkout, but it does **not** symlink: `specify` copies the
@@ -197,7 +205,7 @@ therefore **not** picked up live — re-run `./install.py --force <project>` to 
 So that a stale copy is noticed, `install.py` stamps the project with where it came from
 (issue #146). `.specify/speckit-squads-install.json` holds this repo's main checkout path, with
 `$HOME` as `~`. Per item, it holds the source commit it was copied from (unknown for an item a
-run found installed and left alone), whether the tree was dirty, and the `--ts`/`--ios` flags.
+run found installed and left alone), whether the tree was dirty, and the `--ts`/`--ios`/`--go` flags.
 
 The autopilot preflight runs `.specify/extensions/autopilot/scripts/py/install-stamp.py`, which
 you can run by hand too. It compares the stamp with the source's default branch as last fetched
@@ -273,7 +281,7 @@ Presets also can't declare lifecycle hooks (`before_*`/`after_*`); only extensio
 
 ### The `/speckit-implement` ordering contract
 
-Six presets target `speckit.implement`, so their install priorities are **load-bearing**. `install.py` passes `--priority` for each; the map is `PRIORITY` there, read through `preset_priority()` (an `-ios` preset inherits its base's number) and must stay in sync with this table:
+Six presets target `speckit.implement`, so their install priorities are **load-bearing**. `install.py` passes `--priority` for each; the map is `PRIORITY` there, read through `preset_priority()` (an `-ios` or `-go` preset inherits its base's number) and must stay in sync with this table:
 
 | Priority | Preset | Strategy | Role |
 |---|---|---|---|

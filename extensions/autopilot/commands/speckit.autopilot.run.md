@@ -1,5 +1,5 @@
 ---
-description: "Take the highest-priority eligible open GitHub issue (or a given issue number) from backlog to a reviewed draft PR by driving the full speckit pipeline unattended: pick → worktree → specify → clarify (auto-answered) → plan → tasks → implement → review → draft PR, gating on the project's own checks (typecheck/tests/lint for web, Node or Python; xcodebuild against an iOS Simulator or swift build/test for an iOS/Swift repo), and posting progress to the issue at every stage."
+description: "Take the highest-priority eligible open GitHub issue (or a given issue number) from backlog to a reviewed draft PR by driving the full speckit pipeline unattended: pick → worktree → specify → clarify (auto-answered) → plan → tasks → implement → review → draft PR, gating on the project's own checks (typecheck/tests/lint for web, Node or Python; xcodebuild against an iOS Simulator or swift build/test for an iOS/Swift repo; go vet/go test for a Go module), and posting progress to the issue at every stage."
 ---
 
 # Issue Backlog Autopilot
@@ -160,7 +160,7 @@ step after writing code is worse than one that never starts.
    is always a deliberate user action. (If the script is absent or this isn't macOS,
    skip silently.) The suggestion is a one-time nudge at the start; don't repeat it
    later in the run.
-6. **Project type — and, for iOS, the toolchain and a simulator.** Every gate in
+6. **Project type — Go modules, and, for iOS, the toolchain and a simulator.** Every gate in
    Steps 7–8 builds and tests the project, and an unattended run has nobody to open
    Xcode, so decide now, once, which gates this run uses, and reuse that for the
    whole run:
@@ -169,15 +169,33 @@ step after writing code is worse than one that never starts.
    GUARD="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/check-target-repo.py"
    python3 "$GUARD" --repo-root "$PROJECT_DIR" --kind
    # => "KIND: workspace App.xcworkspace" | "KIND: project App.xcodeproj"
-   #    | "KIND: package Package.swift"   | "KIND: none" (exit 1)
+   #    | "KIND: package Package.swift"   | "KIND: go backend/go.mod" (one per module)
+   #    | "KIND: none" (exit 1)
    ```
-   - `KIND: none` — first check for an iOS project generator (`project.yml` →
-     `xcodegen generate`, `Project.swift` → `tuist generate`) and re-run `--kind`
-     after generating. If there is still no iOS target, this is a **web / Node /
+   A mixed repo prints one line per stack — the iOS line (at most one), then a
+   `KIND: go` line per Go module — and **every stack's gates run, each on its own
+   part**. The web / Node / Python gates still run on whatever part of the repo
+   carries its own `package.json`/`pyproject.toml` (a TypeScript web app beside a Go
+   backend), whatever the `KIND` lines say.
+   - **No iOS line** (`KIND: none`, or only `KIND: go` lines) — first check for an
+     iOS project generator (`project.yml` → `xcodegen generate`, `Project.swift` →
+     `tuist generate`) and re-run `--kind` after generating; a Go module beside an
+     XcodeGen app must not hide the app's gates. If there is still no iOS target, this is a **web / Node /
      Python** project: nothing more to resolve here — Steps 7–8 use its
      typecheck/tests/lint gates, and none of the iOS-only rules below apply. (The
-     non-zero exit is just the "no iOS target" answer, not a failure.)
-   - Any other `KIND` is an **iOS/Swift** project. Resolve the Simulator destination:
+     non-zero exit is just the "no iOS target or Go module" answer, not a failure.)
+   - `KIND: go <dir>/go.mod` is a **Go module**: its gate is
+     `go vet ./... && go test ./...` run in `<dir>` (plain, no `-race`), once per
+     module line. A line ending in `GOWORK=off` is a module under a `go.work` that
+     does not `use` it: prefix both commands with `GOWORK=off`, or `./...` fails in
+     workspace mode before any code is checked. Check `go version` now; no `go` on `PATH` is a **Missing
+     capability** stop. The project's own test entry point — a `test` target in
+     the `Makefile`, a `package.json` script, a command the constitution or
+     `CLAUDE.md` names — replaces the `go test ./...` half only if it runs
+     `go test` (read it and the wrapper it calls); `go vet ./...` stays. Record
+     each module and its test command in the Step 3 comment.
+   - The iOS `KIND`s (`workspace` / `project` / `package`) are an **iOS/Swift**
+     project. Resolve the Simulator destination:
      ```bash
      SIM="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/sim-destination.py"
      xcodebuild -version && DEST="$(python3 "$SIM")" && echo "$DEST"
@@ -453,7 +471,7 @@ guard in one call:
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 GUARD="$PROJECT_DIR/.specify/extensions/autopilot/scripts/py/check-target-repo.py"
 python3 "$GUARD" path/to/one.py ~/some/other/file.ts
-# => "INSIDE: … → <repo>"   per target, then (iOS repos only) "KIND: …", then
+# => "INSIDE: … → <repo>"   per target, then (iOS/Go repos only) "KIND: …", then
 #    "OK: 2 target(s) inside <repo>"          (exit 0 — proceed)
 #    "BLOCKED: 1 of 2 target(s) not in <repo>" (exit 1 — stop, see below)
 ```
@@ -932,12 +950,24 @@ Run `/speckit-implement`. Then, because you're unattended:
 - **Drive gates to green.** The gates depend on the project type Preflight step 6
   resolved. When one fails, fix the code and re-run — that's expected autopilot work,
   not a blocker.
-  - **Web / Node / Python (`KIND: none`).** Typecheck, tests, lint, the constitution
-    audit, and any preset scanner must pass. For a new sub-package, remember it needs
+  - **Web / Node / Python (`KIND: none`, or the web part of a mixed repo).**
+    Typecheck, tests, lint, the constitution audit, and any preset scanner must pass. For a new sub-package, remember it needs
     its own `vitest.config.ts` / `eslint.config.js` and a local `npm install` before
     its tools resolve.
-  - **iOS / Swift (any other `KIND`).** Build, tests, lint, the constitution audit,
-    and any preset scanner must pass. Use the `KIND`, scheme and `$DEST` resolved in
+  - **Go (each `KIND: go <dir>/go.mod`).** In every module directory,
+    `go vet ./... && go test ./...` must pass (with `GOWORK=off` for a line that
+    ends in it), plus the constitution audit and any
+    preset scanner. If Preflight recorded the project's own `go test` entry point,
+    it replaces only the `go test ./...` half:
+    ```bash
+    (cd "$PROJECT_DIR/<dir>" && go vet ./... && go test ./...)
+    ```
+    Lint is whatever the repo configures (`golangci-lint run` when there is a
+    `.golangci.yml`/`.golangci.yaml`); no config, no lint gate. A new package goes
+    in an existing module; a new module needs its own `go.mod` and, in a `go.work`
+    repo, a `use` line, before `go test` sees it.
+  - **iOS / Swift (`KIND: workspace`/`project`/`package`).** Build, tests, lint,
+    the constitution audit, and any preset scanner must pass. Use the `KIND`, scheme and `$DEST` resolved in
     Preflight step 6 (re-run `sim-destination.py` in this shell; each bash call is
     its own shell). If Preflight recorded the project's own iOS test entry point,
     it replaces only the `xcodebuild test` line below, run with exactly one
@@ -1111,7 +1141,8 @@ Stop, leave the worktree intact, post what you found to the issue, and hand back
 the user only when continuing would be reckless or is impossible:
 
 - **Missing capability** — `gh` / `gcloud` / build creds absent or unauthenticated and
-  the step needs them (login is interactive; you can't do it). On an iOS project,
+  the step needs them (login is interactive; you can't do it). On a Go project,
+  also: no `go` toolchain on `PATH`. On an iOS project,
   also: full Xcode not selected (`xcode-select -p` points at the Command Line Tools),
   no installed iOS Simulator runtime, or an Xcode license not yet accepted. *Durable.*
 - **Fix target outside any git repo** — the file the issue asks you to change

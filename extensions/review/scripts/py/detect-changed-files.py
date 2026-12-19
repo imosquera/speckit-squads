@@ -14,6 +14,12 @@ moved from changed_files to ignored_files — it is not reviewable source, but i
 is still reported so the coordinator can name it. Package.swift, Package.resolved,
 Info.plist, *.entitlements, *.xcconfig, storyboards/xibs and string catalogs stay
 reviewable: they carry dependencies, ATS/entitlement and build settings, and UI.
+
+Go vendoring: files under a module's vendor/ directory are ignored too, but only
+when that same vendor/modules.txt is in the change set: `go mod vendor` always
+rewrites it, so its presence marks the batch as regenerated third-party code. A
+hand patch to a vendored file with no modules.txt change stays reviewable.
+go.mod and go.sum are never ignored: they are the reviewable half of a bump.
 """
 
 from __future__ import annotations
@@ -42,6 +48,8 @@ Detect changed files for code review.
 Xcode noise (*.pbxproj, *.xcassets/, xcuserdata/, *.xcworkspace/ plumbing,
 __Snapshots__/ reference images, .DS_Store) is listed under ignored_files, not
 changed_files. Package.swift and Package.resolved are always reviewable.
+So is a Go module's vendor/ tree when its vendor/modules.txt changed with it
+(`go mod vendor` output); go.mod and go.sum are always reviewable.
 
 OPTIONS:
   --json        Output in JSON format
@@ -123,6 +131,24 @@ def add_unique(files: list[str]) -> None:
         if not f or f in changed or f in ignored:
             continue
         (ignored if is_xcode_noise(f) else changed).append(f)
+
+
+def vendor_root(f: str) -> str:
+    """'<prefix>vendor/' for a path inside a Go vendor tree, else ''."""
+    segs = f.split("/")
+    if "vendor" not in segs[:-1]:
+        return ""
+    return "/".join(segs[: segs.index("vendor") + 1]) + "/"
+
+
+def move_go_vendor() -> None:
+    """Regenerated Go vendor trees: every file under a vendor/ whose modules.txt changed."""
+    roots = {vendor_root(f) for f in changed if f.endswith("vendor/modules.txt") and vendor_root(f)}
+    roots = {r for r in roots if f"{r}modules.txt" in changed}
+    for f in list(changed):
+        if vendor_root(f) in roots:
+            changed.remove(f)
+            ignored.append(f)
 
 
 def main() -> None:
@@ -265,6 +291,8 @@ def main() -> None:
         if not default_branch:
             default_branch = "(unknown)"
 
+    move_go_vendor()
+
     def json_list(xs: list[str]) -> str:
         return "[" + ",".join(f'"{esc(x)}"' for x in xs) + "]"
 
@@ -276,7 +304,7 @@ def main() -> None:
               f'"changed_files":{json_list(changed)},"ignored_files":{json_list(ignored)}{extra}}}')
 
     if not changed:
-        message = ("Only non-reviewable Xcode churn changed (see ignored_files). Nothing to review."
+        message = ("Only non-reviewable Xcode or Go vendor churn changed (see ignored_files). Nothing to review."
                    if ignored else "No changes detected. Nothing to review.")
         if json_mode:
             emit_json(f',"message":"{esc(message)}"')
@@ -292,7 +320,7 @@ def main() -> None:
             f"DIFF_BASE: {diff_base}", f"MODE: {mode}", f"PR: {pr_number}", f"PR_URL: {pr_url}",
             f"PR_TITLE: {pr_title}", f"HEAD: {head_sha}", f"CHECKOUT: {checkout}", "CHANGED_FILES:",
             *(f"  {x}" for x in changed),
-            *(["IGNORED_FILES (Xcode churn):", *(f"  {x}" for x in ignored)] if ignored else []),
+            *(["IGNORED_FILES (Xcode/Go vendor churn):", *(f"  {x}" for x in ignored)] if ignored else []),
         ]))
 
 

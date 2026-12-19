@@ -56,65 +56,77 @@ def command_files(kind):
     return out
 
 
-# ---- stack-based preset selection (install.py) -------------------------------
-# A preset `X-ios` pairs with a base `X` that wraps the same command: the base is
-# the TypeScript/web member, `X-ios` the Swift one. Paired presets are the only
-# language-specific ones. The user picks: "none" (no flag) installs neither member
-# of any pair, "ts" (--ts) the bases, "ios" (--ios) the -ios members, and "both"
-# (--ts --ios, a mixed project such as an Xcode app with a TypeScript backend)
-# every preset. Pairs are derived from names; no hand-kept list.
+# ---- language-based preset selection (install.py) ----------------------------
+# Language presets come in groups that wrap the same command, one member per
+# stack: a base `X` (TypeScript/web), `X-ios` (Swift) and `X-go` (Go). Groups are
+# derived from names; no hand-kept list. An `X-ios`/`X-go` with no base is still
+# language-specific (iOS-only / Go-only); a preset that is neither suffixed nor
+# the base of a suffixed one is language-neutral and always installs.
+# The user selects a set of languages ({"ts", "ios", "go"}, any combination, from
+# --ts/--ios/--go); the empty set installs only the language-neutral presets.
 
-IOS_SUFFIX = "-ios"
-
-STACKS = ("none", "ts", "ios", "both")
-
-
-def ios_base(i):
-    """`X` for `X-ios`, else None."""
-    if i.endswith(IOS_SUFFIX) and len(i) > len(IOS_SUFFIX):
-        return i[: -len(IOS_SUFFIX)]
-    return None
+SUFFIXES = {"-ios": "ios", "-go": "go"}
+LANGUAGES = ("ts", "ios", "go")
+LANGUAGE_FLAGS = {"ts": "--ts", "ios": "--ios", "go": "--go"}
 
 
-def select_presets(ids, stack):
-    """Which presets to install for a stack. For each `X-ios` whose base `X` is in
-    `ids`, "ios" keeps `X-ios` and skips `X`; "ts" the reverse; "none" skips both;
-    "both" keeps both. An `X-ios` with no base is iOS-only. `counterpart` maps each
-    installed id to the skipped member of its pair (what --force removes when
-    switching between ts and ios); "none" and "both" have none, so they never
-    remove anything. Order of `ids` is preserved."""
-    all_ids = set(ids)
-    bases = {b for b in map(ios_base, ids) if b is not None and b in all_ids}
-    skip = set()
-    counterpart = {}
+def split_suffix(i):
+    """(`X`, language) for `X-ios`/`X-go`, else (None, None)."""
+    for suffix, lang in SUFFIXES.items():
+        if i.endswith(suffix) and len(i) > len(suffix):
+            return i[: -len(suffix)], lang
+    return None, None
+
+
+def preset_language(i, ids):
+    """The language of a preset among `ids`: "ios"/"go" for a suffixed id, "ts" for
+    the base of a suffixed id, None for a language-neutral one."""
+    base, lang = split_suffix(i)
+    if lang is not None:
+        return lang
+    return "ts" if any(split_suffix(j)[0] == i for j in ids) else None
+
+
+def preset_flag(i, ids):
+    """The install.py flag that selects preset `i` (None when language-neutral)."""
+    lang = preset_language(i, ids)
+    return LANGUAGE_FLAGS[lang] if lang else None
+
+
+def select_presets(ids, languages):
+    """Which presets to install for a set of selected languages. Every language-
+    neutral preset installs; a language preset installs when its language is
+    selected. `counterparts` maps each installed language preset to the members of
+    its group that were not selected (what --force removes, so the project never
+    keeps two wrappers of one command for a stack it no longer selects). A group
+    with no selected member is left alone, so no flags remove nothing and an
+    orphan `X-ios`/`X-go` is never removed by another stack. Order of `ids` is
+    preserved."""
+    languages = set(languages)
+    group = {}
     for i in ids:
-        base = ios_base(i)
-        language_specific = base is not None or i in bases
-        if not language_specific:
-            continue
-        is_ios = base is not None
-        wanted = stack == "both" or (stack == "ios" and is_ios) or (stack == "ts" and not is_ios)
-        if not wanted:
-            skip.add(i)
-            continue
-        if is_ios:
-            twin = base if base in all_ids else None
-        else:
-            twin = f"{i}{IOS_SUFFIX}"
-        if stack in ("ts", "ios") and twin is not None:
-            counterpart[i] = twin
+        lang = preset_language(i, ids)
+        if lang is not None:
+            group.setdefault(split_suffix(i)[0] or i, []).append(i)
+    skip = {i for i in ids if (lang := preset_language(i, ids)) is not None and lang not in languages}
+    counterparts = {}
+    for members in group.values():
+        others = [m for m in members if m in skip]
+        for m in members:
+            if m not in skip and others:
+                counterparts[m] = others
     return {
         "install": [i for i in ids if i not in skip],
         "skip": [i for i in ids if i in skip],
-        "counterpart": counterpart,
+        "counterparts": counterparts,
     }
 
 
 def preset_priority(priorities, i, dflt=10):
-    """A preset's priority: its own entry, else its base's (for `X-ios`), else `dflt`."""
+    """A preset's priority: its own entry, else its base's (for `X-ios`/`X-go`), else `dflt`."""
     if i in priorities:
         return priorities[i]
-    base = ios_base(i)
+    base = split_suffix(i)[0]
     if base is not None and base in priorities:
         return priorities[base]
     return dflt

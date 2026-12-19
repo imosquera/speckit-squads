@@ -5,6 +5,8 @@ A/B) and for a pull request (Mode C, `--pr <N>`, with `gh` stubbed on PATH).
 Without them a reviewer can review an unrelated checkout and look clean (#52).
 Also checks the iOS/Xcode noise filter: project.pbxproj, asset catalogs,
 xcuserdata and snapshot images go to ignored_files; Package.swift never does.
+And the Go vendor filter: a vendor/ tree goes to ignored_files only when its
+vendor/modules.txt changed too; go.mod and go.sum never do.
 
 Usage: python3 test-review-scope.py
 """
@@ -288,6 +290,39 @@ check("ios churn-only exits 2", "2", str(o.rc))
 cf = o.j.get("changed_files")
 check("ios churn-only changed_files empty", "", " ".join(cf if cf is not None else ["?"]))
 check("ios churn-only still lists ignored_files", "App.xcodeproj/project.pbxproj", " ".join(o.j.get("ignored_files") or []))
+
+# --- Go: a regenerated vendor tree is churn; go.mod/go.sum and hand patches are not ---
+git(REPO, "checkout", "-qb", "go")
+git(REPO, "update-ref", "refs/remotes/origin/main", "ios-churn")
+git(REPO, "commit", "-qam", "churn")
+git(REPO, "update-ref", "refs/remotes/origin/main", "HEAD")
+put("svc/go.mod", "module example.com/svc\n")
+put("svc/go.sum", "example.com/dep v1.0.0 h1:x\n")
+put("svc/main.go", "package main\n")
+put("svc/vendor/modules.txt", "# example.com/dep v1.0.0\n")
+put("svc/vendor/example.com/dep/dep.go", "package dep\n")
+put("tools/vendor/example.com/patched/p.go", "package patched\n")
+put("tools/go.mod", "module example.com/tools\n")
+o = detect(REPO)
+check("go: exits 0", "0", str(o.rc))
+check("go: go.mod/go.sum, source and a hand-patched vendor file stay reviewable",
+      "svc/go.mod svc/go.sum svc/main.go tools/go.mod tools/vendor/example.com/patched/p.go",
+      " ".join(sorted(o.j.get("changed_files") or [])))
+check("go: regenerated vendor tree (modules.txt changed) in ignored_files",
+      "svc/vendor/example.com/dep/dep.go svc/vendor/modules.txt",
+      " ".join(sorted(o.j.get("ignored_files") or [])))
+
+# A vendor-only regeneration is "nothing to review" (exit 2), like Xcode churn.
+git(REPO, "add", "-A")
+git(REPO, "commit", "-qm", "go")
+git(REPO, "update-ref", "refs/remotes/origin/main", "HEAD")
+git(REPO, "checkout", "-qb", "go-vendor")
+append(os.path.join(REPO, "svc/vendor/modules.txt"), "## explicit\n")
+append(os.path.join(REPO, "svc/vendor/example.com/dep/dep.go"), "// v1.0.1\n")
+o = detect(REPO)
+check("go vendor-only exits 2", "2", str(o.rc))
+check("go vendor-only lists ignored_files",
+      "svc/vendor/example.com/dep/dep.go svc/vendor/modules.txt", " ".join(sorted(o.j.get("ignored_files") or [])))
 
 print("PASS" if fail == 0 else "FAIL")
 sys.exit(fail)

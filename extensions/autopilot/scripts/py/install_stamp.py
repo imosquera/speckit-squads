@@ -5,7 +5,7 @@
 keeps running whatever it was last installed with. install.py writes STAMP: the
 source checkout it ran from (`~` for $HOME, since consumers commit `.specify/`)
 and, per item, the source commit it was copied from ("" when unknown), whether
-that tree was dirty, and the --ts/--ios flags. specify records none of that (its
+that tree was dirty, and the --ts/--ios/--go flags. specify records none of that (its
 .registry says only `"source": "local"`), and the file is ours, so no
 `specify add`/`remove` rewrites it.
 
@@ -27,7 +27,7 @@ import subprocess
 import sys
 
 STAMP = ".specify/speckit-squads-install.json"
-FLAGS = ("--ts", "--ios")
+FLAGS = ("--ts", "--ios", "--go")
 MAX_CHANGES = 20
 
 # An Entry is {"commit": str ("" when unknown), "dirty": bool, "flags": [str]}.

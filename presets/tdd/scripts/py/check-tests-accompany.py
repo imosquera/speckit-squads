@@ -32,7 +32,7 @@ JS_WS = "\t\n\v\f\r \u00a0\u1680" + "".join(chr(c) for c in range(0x2000, 0x200B
 def git(*args):
     # Bun's stdout.toString(): UTF-8 with U+FFFD for bad bytes, no newline
     # translation, then trim().
-    r = subprocess.run(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    r = subprocess.run(["git", "-c", "core.quotePath=false", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     return r.stdout.decode("utf-8", errors="replace").strip(JS_WS) if r.returncode == 0 else None
 
 
@@ -106,6 +106,12 @@ def is_test(p):
     name = p[p.rfind("/") + 1:]
     return bool(TEST_DIR.search(f"/{p}")) or any(r.search(name) for r in TEST_NAME)
 
+
+# Go belongs to tdd-go when it is installed: judging .go here too made the two gates
+# contradict each other, and let a Go test excuse untested TypeScript.
+top = git("rev-parse", "--show-toplevel")
+if top and os.path.isdir(os.path.join(top, ".specify/presets/tdd-go")):
+    changed = [p for p in changed if not p.endswith(".go")]
 
 tests = sum(1 for p in changed if is_test(p))
 prod = [p for p in changed if not is_test(p) and SOURCE.search(p)]

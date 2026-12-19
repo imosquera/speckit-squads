@@ -9,7 +9,8 @@ Registers two commands:
   at every stage. It serves both kinds of project: a **web / Node / Python** repo is
   gated on its typecheck, tests and lint; an **iOS/Swift** repo on `xcodebuild
   build/test` against an iOS Simulator (or `swift build` / `swift test` for a pure
-  package). Preflight tells them apart (see [Build and test gates](#build-and-test-gates-web-vs-ios---kind-sim-destinationts)).
+  package); a **Go** module on `go vet ./... && go test ./...`. A mixed repo runs
+  each stack's gates on its own part. Preflight tells them apart (see [Build and test gates](#build-and-test-gates-web-vs-ios---kind-sim-destinationts)).
 - **`/speckit-autopilot-schedule`** — put `/speckit-autopilot-run` on a recurring
   **launchd** timer so the backlog drains itself (default **every 2h**, configurable
   via `--interval-hours N`). Opt-in and macOS-only; also `uninstall`, `status`, and
@@ -149,8 +150,8 @@ A non-zero exit is a *Durable* stop: park with `park-issue.py`, naming the repo 
 fix belongs in. There is no claim to release — that is the point of running it here.
 A human moves the issue; autopilot does not guess.
 
-In an iOS repo the output also carries a `KIND: …` line (see below) just before the
-verdict; a web repo's output is unchanged. The verdict is always the last line and
+In an iOS or Go repo the output also carries `KIND: …` lines (see below) just before
+the verdict; a web repo's output is unchanged. The verdict is always the last line and
 alone decides the exit code.
 
 ## Build and test gates: web vs. iOS (`--kind`, `sim-destination.py`)
@@ -158,15 +159,28 @@ alone decides the exit code.
 Autopilot's gates build and test the project, unattended, so the skill resolves
 *how* once in its Preflight and reuses it for the whole run:
 
-- **`check-target-repo.py --kind`** names the repo's iOS target:
+- **`check-target-repo.py --kind`** names the repo's iOS target and Go modules:
   `KIND: workspace App.xcworkspace` › `KIND: project App.xcodeproj` ›
   `KIND: package Package.swift` (that preference order; shallowest first; bundles
   are not descended into, so the `project.xcworkspace` inside every `.xcodeproj`
   never counts; `.build`, `DerivedData`, `Pods`, `Carthage`, `node_modules` are
-  skipped). Exit 1 with `KIND: none` — the skill then checks for an XcodeGen
+  skipped). It also prints `KIND: go <dir>/go.mod` for every Go module git knows
+  about, at any depth (shallowest first; `testdata/` and `vendor/` skipped), after the
+  iOS line in a mixed repo; a module under a `go.work` that does not `use` it ends in
+  ` GOWORK=off`, and its gate runs with that set.
+  With no iOS line (`KIND: none`, exit 1, or Go lines only) the skill checks for an XcodeGen
   `project.yml` or Tuist `Project.swift` to generate from, and if there is none it
   treats the repo as **web / Node / Python** and keeps the typecheck / tests / lint
-  gates. Everything below applies only to an iOS `KIND`.
+  gates. Those gates also run on the web part of a mixed repo (a TypeScript app
+  beside a Go backend), whatever the `KIND` lines say.
+- **Go gates** are `go vet ./... && go test ./...` (plain, no `-race`) in each
+  module's directory. A project's own test entry point (a Makefile `test` target, a
+  `package.json` script, one the constitution names) replaces the `go test` half
+  only if it runs `go test`; `go vet` stays. No `go` on `PATH` is a *Missing
+  capability* stop. `selftest-check-target-repo.py` is the check.
+
+Everything below applies only to an iOS `KIND`.
+
 - **`sim-destination.py`** prints an `xcodebuild -destination` —
   `platform=iOS Simulator,id=<udid>` — from `xcrun simctl list devices available -j`:
   a booted iPhone if there is one, else an iPhone on the newest installed iOS runtime.

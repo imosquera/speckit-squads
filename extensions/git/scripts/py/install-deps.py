@@ -13,7 +13,12 @@ Package.resolved is tracked or the base has .build/. xcodebuild keeps packages i
 DerivedData keyed by the checkout path, so a tracked app Package.resolved is always
 resolved. Mintfile and Brewfile are left alone (machine-wide tools, not per-checkout).
 
-A repo with both (e.g. a React Native app) gets both: the Node / Python installs run
+Go: a tracked go.mod (outside vendor/ and testdata/) gets `go mod download` in its
+directory. The module cache is machine-wide, so the base checkout has no marker to
+consult: a tracked go.mod is the signal. A tracked go.work covers every module under
+its directory, which is then downloaded once, at the go.work's directory.
+
+A repo with both (e.g. a React Native app) gets both: the Node / Python / Go installs run
 first, then the iOS steps, because a Podfile may read from node_modules/. A missing
 tool is named and skipped.
 
@@ -136,7 +141,22 @@ def main() -> int:
             at(dir_of(f)).pods = True
         elif base == "Cartfile.resolved":
             at(dir_of(f)).carthage = True
-    if not manifest_dirs and not ios_dirs:
+    # Go: go.work directories, then go.mod directories not under one. vendor/ and testdata/
+    # hold copies and fixtures, never a module to download for.
+    def go_tracked(name: str):
+        return {
+            dir_of(f)
+            for f in tracked
+            if f.rsplit("/", 1)[-1] == name and not ({"vendor", "testdata"} & set(f.split("/")[:-1]))
+        }
+
+    go_work = go_tracked("go.work")
+
+    def under_work(rel: str) -> bool:
+        return any(w == "." or rel == w or rel.startswith(f"{w}/") for w in go_work)
+
+    go_dirs = js_sorted(go_work | {d for d in go_tracked("go.mod") if not under_work(d)})
+    if not manifest_dirs and not ios_dirs and not go_dirs:
         return 0
 
     def node_install_root(rel: str) -> str:
@@ -177,7 +197,7 @@ def main() -> int:
         pick = next((p for p in schemes if p[0] == workspace), schemes[0] if schemes else None)
         return re.sub(r"\.xcscheme\Z", "", pick[3]) if pick else None
 
-    # A step's phase: 0 = Node / Python, 1 = iOS (after phase 0 everywhere: a Podfile may
+    # A step's phase: 0 = Node / Python / Go, 1 = iOS (after phase 0 everywhere: a Podfile may
     # read node_modules/). A directory's steps run in order and stop at the first failure.
     plan = []  # [(rel, [Step])]
     skipped_no_tool = ""
@@ -193,7 +213,7 @@ def main() -> int:
         else:
             skipped_no_tool += f" {rel}({argv[0]})"
 
-    # ---- Node / Python
+    # ---- Node / Python / Go
     lang_planned = set()
     for rel in manifest_dirs:
         ab = f"{WT}/{rel}"
@@ -216,6 +236,9 @@ def main() -> int:
             continue
         lang_planned.add(rel)
         add(rel, cmd, 0)
+    for rel in go_dirs:
+        if os.path.isdir(f"{WT}/{rel}"):
+            add(rel, ["go", "mod", "download"], 0)
 
     # ---- iOS
     for rel in js_sorted(ios_dirs.keys()):

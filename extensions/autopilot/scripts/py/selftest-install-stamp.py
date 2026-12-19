@@ -54,8 +54,8 @@ eq(expand_home("~/Code/squads", H), "/Users/me/Code/squads", "expandHome")
 # parse
 eq(parse_stamp("not json"), None, "garbage is no stamp")
 eq(parse_stamp('{"items":{}}'), None, "no source is no stamp")
-eq(parse_stamp(f'{{"source":"~/s","items":{{"extensions/git":{{"commit":"{A}","dirty":true,"flags":["--ts","--rm"]}},"x":{{"commit":"nope"}},"y":1}}}}'),
-   {"source": "~/s", "items": {"extensions/git": e(A, ["--ts"], True), "x": e("")}}, "bad commit is unknown, unknown flags dropped")
+eq(parse_stamp(f'{{"source":"~/s","items":{{"extensions/git":{{"commit":"{A}","dirty":true,"flags":["--ts","--go","--rm"]}},"x":{{"commit":"nope"}},"y":1}}}}'),
+   {"source": "~/s", "items": {"extensions/git": e(A, ["--ts", "--go"], True), "x": e("")}}, "bad commit is unknown, unknown flags dropped")
 
 # merge
 s1 = update_stamp(None, "~/s", e(A, ["--ts"]), ["presets/tdd", "extensions/git"], [])
@@ -97,13 +97,13 @@ starts(r(st({"extensions/git": e(A)}), src(B, {A: {"onBase": False, "subjects": 
 starts(r(st({"extensions/git": e(A), "extensions/review": e("")}), src(A, {}))[0], "INSTALL: unknown — 1 of 2 item(s): installed with no recorded commit", "an item with no recorded commit is never current")
 
 behind = r(
-    st({"extensions/git": e(A, ["--ts"]), "presets/tdd": e(A, ["--ts"]), "presets/tdd-ios": e(B, ["--ios"]), "extensions/review": e(C, ["--ios"]), "extensions/clean": e(D)}),
+    st({"extensions/git": e(A, ["--ts"]), "presets/tdd": e(A, ["--ts"]), "presets/tdd-ios": e(B, ["--ios"]), "presets/tdd-go": e(B, ["--go"]), "extensions/review": e(C, ["--ios"]), "extensions/clean": e(D)}),
     src(C, {A: on("#128: merge-on-green", "ci: drop job", "#124: create-pr fixes (#134)"), B: on("#128: merge-on-green")}),
     "/my project",
 )
 eq(behind, [
-    "INSTALL: behind — 3 of 5 item(s) are up to 3 commit(s) behind main (ccccccc) in ~/src/squads; 1 more unknown",
-    "  update: /Users/me/src/squads/install.py --force --ts --ios '/my project'",
+    "INSTALL: behind — 4 of 6 item(s) are up to 3 commit(s) behind main (ccccccc) in ~/src/squads; 1 more unknown",
+    "  update: /Users/me/src/squads/install.py --force --ts --ios --go '/my project'",
     "  summary: installed speckit-squads copy is 3 commit(s) behind main; changes: #128, #124",
     "  changes since install (2):",
     "    #128: merge-on-green",

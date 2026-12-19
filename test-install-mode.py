@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Self-check for install.py's preset selection: the pure select_presets() for every
-# stack (none/ts/ios/both), preset_priority() and plan_python(). Run: ./test-install-mode.py
+# Self-check for install.py's preset selection: the pure select_presets() for
+# combinations of selected languages (ts/ios/go), preset_priority() and plan_python(). Run: ./test-install-mode.py
 import json
 import os
 import sys
@@ -8,7 +8,7 @@ import sys
 # No __pycache__/ beside manifest.py (a consumer commits .specify/).
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
-from manifest import plan_python, preset_priority, select_presets, yaml_target  # noqa: E402
+from manifest import plan_python, preset_flag, preset_priority, select_presets, yaml_target  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -29,41 +29,76 @@ def eq(a, b, msg):
 
 
 # selection
-ids = ["button-design", "button-design-ios", "diff-minimal", "tdd", "tdd-ios", "watch-only-ios"]
+ids = ["button-design", "button-design-ios", "diff-minimal", "tdd", "tdd-go", "tdd-ios", "watch-only-ios", "cli-only-go"]
 eq(
-    select_presets(ids, "ios"),
+    select_presets(ids, {"ios"}),
     {
         "install": ["button-design-ios", "diff-minimal", "tdd-ios", "watch-only-ios"],
-        "skip": ["button-design", "tdd"],
-        "counterpart": {"button-design-ios": "button-design", "tdd-ios": "tdd"},
+        "skip": ["button-design", "tdd", "tdd-go", "cli-only-go"],
+        "counterparts": {"button-design-ios": ["button-design"], "tdd-ios": ["tdd", "tdd-go"]},
     },
-    "ios stack",
+    "ios stack: removes both other tdd members",
 )
 eq(
-    select_presets(ids, "ts"),
+    select_presets(ids, {"ts"}),
     {
         "install": ["button-design", "diff-minimal", "tdd"],
-        "skip": ["button-design-ios", "tdd-ios", "watch-only-ios"],
-        "counterpart": {"button-design": "button-design-ios", "tdd": "tdd-ios"},
+        "skip": ["button-design-ios", "tdd-go", "tdd-ios", "watch-only-ios", "cli-only-go"],
+        "counterparts": {"button-design": ["button-design-ios"], "tdd": ["tdd-go", "tdd-ios"]},
     },
-    "ts stack (base-less -ios preset skipped)",
+    "ts stack (base-less -ios/-go presets skipped, never removed)",
 )
-eq(select_presets(ids, "both"), {"install": ids, "skip": [], "counterpart": {}}, "both stack installs every preset")
-eq(select_presets(["-ios"], "ts")["install"], ["-ios"], "bare -ios is not a pair")
 eq(
-    select_presets(ids, "none"),
+    select_presets(ids, {"go"}),
+    {
+        "install": ["diff-minimal", "tdd-go", "cli-only-go"],
+        "skip": ["button-design", "button-design-ios", "tdd", "tdd-ios", "watch-only-ios"],
+        "counterparts": {"tdd-go": ["tdd", "tdd-ios"]},
+    },
+    "go stack: a group with no -go member (button-design) is left alone",
+)
+eq(
+    select_presets(ids, {"ts", "go"}),
+    {
+        "install": ["button-design", "diff-minimal", "tdd", "tdd-go", "cli-only-go"],
+        "skip": ["button-design-ios", "tdd-ios", "watch-only-ios"],
+        "counterparts": {"button-design": ["button-design-ios"], "tdd": ["tdd-ios"], "tdd-go": ["tdd-ios"]},
+    },
+    "ts+go stack",
+)
+eq(
+    select_presets(ids, {"ts", "ios"}),
+    {
+        "install": ["button-design", "button-design-ios", "diff-minimal", "tdd", "tdd-ios", "watch-only-ios"],
+        "skip": ["tdd-go", "cli-only-go"],
+        "counterparts": {"tdd": ["tdd-go"], "tdd-ios": ["tdd-go"]},
+    },
+    "ts+ios stack now removes the -go member under --force",
+)
+eq(select_presets(ids, {"ts", "ios", "go"}), {"install": ids, "skip": [], "counterparts": {}}, "all three install every preset, remove nothing")
+eq(select_presets(["-ios", "-go"], {"ts"})["install"], ["-ios", "-go"], "bare -ios/-go are not language presets")
+eq(
+    select_presets(["cli-only-go", "diff-minimal"], {"go"}),
+    {"install": ["cli-only-go", "diff-minimal"], "skip": [], "counterparts": {}},
+    "orphan -go is Go-only, with nothing to remove",
+)
+eq(
+    select_presets(ids, set()),
     {
         "install": ["diff-minimal"],
-        "skip": ["button-design", "button-design-ios", "tdd", "tdd-ios", "watch-only-ios"],
-        "counterpart": {},
+        "skip": ["button-design", "button-design-ios", "tdd", "tdd-go", "tdd-ios", "watch-only-ios", "cli-only-go"],
+        "counterparts": {},
     },
     "no flag: language-neutral presets only, and nothing to remove",
 )
+eq([preset_flag(i, ids) for i in ["tdd", "tdd-ios", "tdd-go", "cli-only-go", "diff-minimal"]], ["--ts", "--ios", "--go", "--go", None], "flag per preset")
 
 # priority
 P = {"tdd": 11, "parse-dont-validate": 9, "tdd-special-ios": 3}
 eq(preset_priority(P, "tdd-ios"), 11, "tdd-ios inherits tdd")
 eq(preset_priority(P, "parse-dont-validate-ios"), 9, "pdv-ios inherits pdv")
+eq(preset_priority(P, "tdd-go"), 11, "tdd-go inherits tdd")
+eq(preset_priority(P, "parse-dont-validate-go"), 9, "pdv-go inherits pdv")
 eq(preset_priority(P, "tdd-special-ios"), 3, "own entry wins")
 eq(preset_priority(P, "diff-minimal"), 10, "default")
 

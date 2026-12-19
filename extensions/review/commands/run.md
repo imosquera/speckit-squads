@@ -1,5 +1,5 @@
 ---
-description: Comprehensive code review (TypeScript/JavaScript, Python and Swift/iOS projects) using specialized agents — code (incl. security & performance; for Swift/iOS also crash sites, retain cycles, main-thread UI, SwiftUI performance & accessibility), arch, comments, tests, errors, types, and simplify (incl. ponytail review + audit) — then applies the behaviour-preserving ponytail cuts. One engine for every scope: the current feature branch, the working directory, or a GitHub pull request (`--pr N`). Use this whenever the user asks to review their changes, do a code review, review a PR, check a pull request, "look at this PR", "give me feedback on this PR", or "what do you think of this PR".
+description: Comprehensive code review (TypeScript/JavaScript, Python, Swift/iOS and Go projects) using specialized agents — code (incl. security & performance; for Swift/iOS also crash sites, retain cycles, main-thread UI, SwiftUI performance & accessibility; for Go also goroutine leaks, context propagation & ignored errors), arch, comments, tests, errors, types, and simplify (incl. ponytail review + audit) — then applies the behaviour-preserving ponytail cuts. One engine for every scope: the current feature branch, the working directory, or a GitHub pull request (`--pr N`). Use this whenever the user asks to review their changes, do a code review, review a PR, check a pull request, "look at this PR", "give me feedback on this PR", or "what do you think of this PR".
 scripts:
   sh: python3 scripts/py/detect-changed-files.py
 ---
@@ -27,12 +27,12 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
 
 3. **Available Review Aspects:**
 
-   - **code** - General code review: project guidelines, bugs, data flow, security, performance (Swift/iOS: crash sites, retain cycles, main-thread UI, Keychain/ATS, SwiftUI performance, accessibility)
-   - **arch** - Architecture & API design: public interfaces, contracts, backward compatibility, consistency (Swift/iOS: SwiftUI/MVVM/TCA boundaries, `@Observable` ownership, DI, package boundaries)
-   - **comments** - Analyze code comment accuracy and maintainability (Swift/iOS: DocC `///`)
-   - **tests** - Review test coverage quality and completeness (Swift/iOS: XCTest/Swift Testing, async, UI and snapshot tests)
-   - **errors** - Check error handling for silent failures (Swift/iOS: `throws`/typed throws, swallowed `try?`)
-   - **types** - Analyze type design and invariants (if new types added) (Swift/iOS: value vs reference, `Sendable`, actor isolation)
+   - **code** - General code review: project guidelines, bugs, data flow, security, performance (Swift/iOS: crash sites, retain cycles, main-thread UI, Keychain/ATS, SwiftUI performance, accessibility; Go: goroutine leaks, context cancellation, `defer` in loops, nil maps, races)
+   - **arch** - Architecture & API design: public interfaces, contracts, backward compatibility, consistency (Swift/iOS: SwiftUI/MVVM/TCA boundaries, `@Observable` ownership, DI, package boundaries; Go: exported surface, interface placement, `internal/`, `go.mod`)
+   - **comments** - Analyze code comment accuracy and maintainability (Swift/iOS: DocC `///`; Go: doc comments, `Example` functions)
+   - **tests** - Review test coverage quality and completeness (Swift/iOS: XCTest/Swift Testing, async, UI and snapshot tests; Go: table-driven subtests, `t.Parallel`, `t.Helper`, `-race`)
+   - **errors** - Check error handling for silent failures (Swift/iOS: `throws`/typed throws, swallowed `try?`; Go: ignored `error`, `%w`, `errors.Is`/`As`, library panics)
+   - **types** - Analyze type design and invariants (if new types added) (Swift/iOS: value vs reference, `Sendable`, actor isolation; Go: `any`, exported mutable state, zero values)
    - **simplify** - Simplify code for clarity; ponytail review of the change and audit of the touched files
    - **all** - Run all applicable reviews (default)
 
@@ -50,9 +50,10 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
        - **Mode A (feature branch):** diffs the current branch against the default branch (`main`/`master`) from the merge-base, plus any staged, unstaged and untracked changes.
        - **Mode B (working directory):** falls back to staged + unstaged + untracked changes when there is no feature branch (e.g., working directly on the default branch).
        - **Mode C (pull request, `--pr <N>`):** the PR's files from `gh pr diff`, based at the merge-base of `origin/<base>` and the PR head sha. `checkout` is `worktree` when a local worktree has the PR's head branch checked out (`repo_root` is that worktree), and `none` otherwise (`repo_root` is this checkout and the PR is read through git objects at `head`).
-     - JSON output: `{"branch", "default_branch", "repo_root", "diff_base", "mode", "pr", "pr_url", "pr_title", "head", "checkout", "changed_files": [...], "ignored_files": [...]}` — the Mode C fields are empty in Modes A/B, and `ignored_files` is `[]` outside Xcode projects.
+     - JSON output: `{"branch", "default_branch", "repo_root", "diff_base", "mode", "pr", "pr_url", "pr_title", "head", "checkout", "changed_files": [...], "ignored_files": [...]}` — the Mode C fields are empty in Modes A/B, and `ignored_files` is `[]` outside Xcode projects and Go modules that vendor.
      - **`ignored_files` is Xcode churn**, already removed from `changed_files`: `*.pbxproj`, anything under `*.xcassets/`, `xcuserdata/`, `*.xcworkspace/`, `__Snapshots__/` reference images, `.DS_Store`. Do not dispatch these to reviewers as code. Two exceptions, handled by you: (1) a changed `project.pbxproj` can carry build-setting changes — grep its diff for setting lines (`SWIFT_VERSION`, `SWIFT_STRICT_CONCURRENCY`, `IPHONEOS_DEPLOYMENT_TARGET`, `CODE_SIGN_ENTITLEMENTS`, `INFOPLIST_KEY_*`, `OTHER_SWIFT_FLAGS`, `ENABLE_*`) and hand any hits to `code` and `arch` as context; (2) changed `__Snapshots__/` images tell `tests` that reference images were re-recorded — list them in its prompt. `Package.swift`, `Package.resolved`, `Info.plist`, `*.entitlements`, `PrivacyInfo.xcprivacy`, `*.xcconfig`, `*.xcstrings`, storyboards/xibs and `*.xctestplan` stay in `changed_files` and are reviewed. When non-empty, list the ignored paths (count, or the paths if few) under the report's Overview.
-     - Exit 2 with a non-empty `ignored_files` means the change is **only** Xcode churn: report that, with the list, rather than "no changes".
+     - **`ignored_files` also holds a regenerated Go vendor tree**: every file under a `vendor/` directory whose own `vendor/modules.txt` changed in the same change set (`go mod vendor` always rewrites it). Do not dispatch these; the dependency change is reviewed through `go.mod` and `go.sum`, which always stay in `changed_files` — hand `arch` and `code` the `vendor/modules.txt` diff as context when the bump adds or removes a module. A vendored file changed without `modules.txt` is a hand patch to third-party code and stays in `changed_files`; flag it.
+     - Exit 2 with a non-empty `ignored_files` means the change is **only** Xcode or Go vendor churn: report that, with the list, rather than "no changes".
      - `repo_root` is an absolute path. `diff_base` is the merge-base in Modes A and C
        and empty in Mode B — a **base, not a range**, so in Mode A
        `git diff <diff_base>` reaches the working tree and covers committed, staged
@@ -69,11 +70,11 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
 
    Based on changes **and** config toggles (skip any agent where `agents.<name>` is `false`):
    - **Always applicable** (if enabled): `/speckit.review.code` (general quality, security, performance)
-   - **If public interfaces, exported types/functions, handlers/routes, CLI flags, schemas or persisted/wire formats changed** — for Swift also protocols, view models/reducers, navigation, dependency wiring, `Package.swift` targets, `Codable`/SwiftData/Core Data models, `UserDefaults`/Keychain keys, URL schemes, entitlements or build settings (if enabled): `/speckit.review.arch`
-   - **If test files changed** — for Swift also `*Tests.swift`, `*Tests/`/`*UITests/` targets, `__Snapshots__/` in `ignored_files`, `*.xctestplan`, or production Swift changed with no accompanying test (if enabled): `/speckit.review.tests`
-   - **If comments/docs added** (incl. DocC `///` and `*.docc` catalogs) (if enabled): `/speckit.review.comments`
-   - **If error handling changed** (incl. Swift `throws`, `do`/`catch`, `try?`, `Result`, error enums, error UI states) (if enabled): `/speckit.review.errors`
-   - **If types added/modified** (incl. Swift structs, classes, enums, protocols, actors, `Sendable`/isolation annotations) (if enabled): `/speckit.review.types`
+   - **If public interfaces, exported types/functions, handlers/routes, CLI flags, schemas or persisted/wire formats changed** — for Swift also protocols, view models/reducers, navigation, dependency wiring, `Package.swift` targets, `Codable`/SwiftData/Core Data models, `UserDefaults`/Keychain keys, URL schemes, entitlements or build settings; for Go also exported identifiers, interfaces, struct tags, `go.mod` (if enabled): `/speckit.review.arch`
+   - **If test files changed** — for Swift also `*Tests.swift`, `*Tests/`/`*UITests/` targets, `__Snapshots__/` in `ignored_files`, `*.xctestplan`, or production Swift changed with no accompanying test; for Go `*_test.go`, `testdata/`, or production Go changed with no accompanying `_test.go` (if enabled): `/speckit.review.tests`
+   - **If comments/docs added** (incl. DocC `///`, `*.docc` catalogs and Go doc comments) (if enabled): `/speckit.review.comments`
+   - **If error handling changed** (incl. Swift `throws`, `do`/`catch`, `try?`, `Result`, error enums, error UI states; Go `if err != nil`, `_ =` on an error, `panic`/`recover`, `errors.Is`/`As`, error types) (if enabled): `/speckit.review.errors`
+   - **If types added/modified** (incl. Swift structs, classes, enums, protocols, actors, `Sendable`/isolation annotations; Go structs, named types, interfaces, generics) (if enabled): `/speckit.review.types`
    - **Always applicable** (if enabled): `/speckit.review.simplify` (polish, plus the ponytail review and audit whose cuts step 8 applies)
    - If an agent is disabled by config, note it in the final summary (e.g., "simplify: skipped (disabled in config)"). Degraded aspects (step 6c) are noted the same way.
 
@@ -147,15 +148,18 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
    `SCOPE ERROR: <what mismatched>`.
    ```
 
-   **Language subsection.** Each reviewer command has general checks plus a
-   **Swift/iOS** subsection. After the scope block, add one line naming what the
-   filtered `changed_files` contain: `languages: Swift/iOS` when any are `.swift`,
+   **Language subsections.** Each reviewer command has general checks plus a
+   **Swift/iOS** and a **Go** subsection. After the scope block, add one line naming
+   what the filtered `changed_files` contain: `Swift/iOS` when any are `.swift`,
    `.m`/`.h` or Xcode/SwiftPM manifests (`Package.swift`, `Info.plist`,
-   `*.entitlements`, `*.xcconfig`), otherwise the languages present (e.g.
-   `languages: TypeScript, Python`), and tell the reviewer to apply its
-   `Swift/iOS` subsection only when Swift/iOS is listed. Mixed changes (e.g. a web
-   backend and its iOS client) list both, and the reviewer applies each set to its
-   own files.
+   `*.entitlements`, `*.xcconfig`); `Go` when any are `.go` or Go module files
+   (`go.mod`, `go.sum`, `go.work`); plus the other languages present (e.g.
+   `languages: TypeScript, Python`, `languages: Go`). Tell the reviewer to apply
+   its `Swift/iOS` subsection only when Swift/iOS is listed and its `Go` subsection
+   only when Go is listed. For Go, also give the `go` directive from the nearest
+   `go.mod` (e.g. `languages: Go (go 1.23)`): loop-variable capture is a bug only
+   below 1.22. Mixed changes (e.g. a Go backend and its iOS client) list each, and
+   the reviewer applies each set to its own files.
 
    If the user supplied an explicit file list or scope (step 4), it replaces the
    `files:` list. Every other line still comes from the script and is still
@@ -266,6 +270,11 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
       iOS/Swift project also look at `fastlane/Fastfile`: gates are typically
       `xcodebuild build`/`test` with a `-scheme` and a simulator `-destination`,
       `swift build`/`swift test` for a package, `swiftlint`, `swiftformat --lint`.
+      For a Go module (a `go.mod` at or above the changed files), the gates are
+      `go build ./...`, `go vet ./...` and `go test ./...` from the module root
+      (each module of a `go.work` workspace), plus `golangci-lint run` or
+      `staticcheck ./...` when the project configures one and `gofmt -l` on the
+      touched files; a cut that `gofmt` would rewrite is reformatted, not reverted.
       A project entry point that drives `xcodebuild` (`bun run test`, `make test`,
       a lane) must leave it exactly one `-destination`: run one that pins its own
       as is (two leave `xcodebuild` with "No tests executed"), pass the simulator
@@ -511,21 +520,23 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
 - Security: injection, auth gaps, sensitive data exposure, input validation
 - Performance: N+1 queries, unbounded loops, resource cleanup
 - Swift/iOS: crash sites (`!`, `try!`, `as!`), retain cycles, main-thread UI, Keychain vs `UserDefaults`, ATS, SwiftUI `body` cost, accessibility (labels, Dynamic Type)
+- Go: goroutine leaks, context propagation and cancellation, `defer` in loops, unbounded channels/goroutines, nil map writes, data races, loop-variable capture before Go 1.22
 
 **arch**:
 - Reviews public interfaces, exported types, handler signatures
 - Flags breaking and subtle contract changes, backward compatibility
 - Checks consistency with existing patterns and dependency direction
 - Swift/iOS: SwiftUI/MVVM/TCA boundaries, `@Observable` state ownership, DI vs singletons, package boundaries, Codable/schema migrations
+- Go: exported surface, interface-breaking method additions, consumer-side interfaces, `context.Context` placement, `internal/` and `go.mod` changes
 - Proposes simpler designs
 
 **comments**:
 - Verifies comment accuracy vs code
 - Identifies comment rot
-- Checks documentation completeness (Swift: DocC `- Parameter`/`- Returns`/`- Throws`, symbol links)
+- Checks documentation completeness (Swift: DocC `- Parameter`/`- Returns`/`- Throws`, symbol links; Go: doc comments naming the identifier, `Deprecated:`, `Example` output)
 
 **tests**:
-- Reviews behavioral test coverage (Swift: XCTest / Swift Testing, async tests without sleeps, UI test robustness, snapshot hygiene)
+- Reviews behavioral test coverage (Swift: XCTest / Swift Testing, async tests without sleeps, UI test robustness, snapshot hygiene; Go: table-driven subtests, `t.Parallel`/`t.Helper`, `-race`, fuzz targets)
 - Identifies critical gaps
 - Evaluates test quality
 
@@ -534,12 +545,14 @@ Run a comprehensive review using multiple specialized agents, each focusing on a
 - Reviews catch blocks
 - Checks error logging
 - Swift: swallowed `try?`, dropped `Task` errors, `throws`/`Result`/typed throws, user-facing error states
+- Go: ignored errors (`_ = f()`), wrapping without `%w`, `==` instead of `errors.Is`, panics in library code, `log.Fatal` outside `main`
 
 **types**:
 - Analyzes type encapsulation
 - Reviews invariant expression
 - Rates type design quality
 - Swift: value vs reference semantics, enums with associated values, `Sendable`, actor isolation
+- Go: `any`/`interface{}` creep, exported mutable state, constructors vs useful zero values, named domain types
 
 **simplify**:
 - Simplifies complex code and improves clarity

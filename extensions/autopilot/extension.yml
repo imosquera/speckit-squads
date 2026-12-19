@@ -3,8 +3,8 @@ schema_version: "1.0"
 extension:
   id: autopilot
   name: "Issue Backlog Autopilot"
-  version: "0.9.0"
-  description: "Take the highest-priority eligible open GitHub issue from backlog to a reviewed draft PR by driving the full speckit pipeline unattended (specify → clarify → plan → tasks → implement → review), auto-answering clarify questions, gating on the project's own build/test commands (web/Node/Python typecheck, tests, lint; or xcodebuild against an iOS Simulator / swift build/test for an iOS/Swift repo), and posting progress to the issue at every stage."
+  version: "0.10.0"
+  description: "Take the highest-priority eligible open GitHub issue from backlog to a reviewed draft PR by driving the full speckit pipeline unattended (specify → clarify → plan → tasks → implement → review), auto-answering clarify questions, gating on the project's own build/test commands (web/Node/Python typecheck, tests, lint; xcodebuild against an iOS Simulator / swift build/test for an iOS/Swift repo; go vet/go test for a Go module), and posting progress to the issue at every stage."
   author: imosquera
   license: MIT
 
@@ -83,6 +83,9 @@ provides:
       file: scripts/py/check-target-repo.py
       executable: true
       command: speckit.autopilot.run
+    - name: selftest-check-target-repo
+      file: scripts/py/selftest-check-target-repo.py
+      executable: true
     - name: jev
       file: scripts/py/jev.py
       executable: true

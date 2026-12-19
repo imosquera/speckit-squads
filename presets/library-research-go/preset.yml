@@ -1,0 +1,35 @@
+schema_version: "1.0"
+
+preset:
+  id: "library-research-go"
+  name: "Library Research (Go)"
+  version: "1.0.0"
+  description: "Go member of the library-research set (library-research is the TypeScript/web member, library-research-ios the Swift one; all three coexist in a mixed project). Wraps /speckit-plan so that, after the plan is written, the agent researches whether the Go standard library, then golang.org/x/* modules, then well-maintained third-party modules found via pkg.go.dev can replace hand-rolled Go build-it-yourself surface area identified in the plan (HTTP routing, retries/backoff, rate limiting, structured logging, config, CLI parsing, concurrency helpers, etc.) using live web search — the standard library is preferred even when a module is slightly nicer, and third-party candidates are vetted for importers, a recent tagged release, license, maintenance and Go version. TypeScript/web and Swift/iOS surface area are out of scope, and the pass is a no-op when the plan touches no Go code. Findings and a recommendation per unknown are written to this layer's own `## Library research — Go` section of the shared research.md, never touching other sections; when a library is a clear win, only the Go parts of plan.md are revised in place to reference it instead of a custom build. When the plan has no such surface area on this platform, writes only an N/A line in its own section and leaves plan.md alone. Chainable via {CORE_TEMPLATE} so it composes with other speckit.plan wrappers (e.g. parse-dont-validate, spec-minimal)."
+  author: "imosquera"
+  repository: "https://github.com/imosquera/speckit-squads"
+  license: "MIT"
+
+requires:
+  speckit_version: ">=0.6.0"
+
+provides:
+  scripts:
+    - name: "jev"
+      file: "scripts/py/jev.py"
+      command: "speckit.plan"
+      executable: true
+
+  templates:
+    - type: "command"
+      name: "speckit.plan"
+      file: "commands/speckit.plan.md"
+      description: "Composable wrapper for /speckit-plan that researches the Go standard library, golang.org/x modules and pkg.go.dev modules for the plan's Go technical unknowns via live web search, revises the Go parts of plan.md, and writes its own section of research.md."
+      strategy: "wrap"
+
+tags:
+  - "research"
+  - "libraries"
+  - "plan"
+  - "web-search"
+  - "build-vs-buy"
+  - "go"

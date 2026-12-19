@@ -1,0 +1,41 @@
+schema_version: "1.0"
+
+preset:
+  id: "tdd-go"
+  name: "Test-Driven Development (Go)"
+  version: "1.0.0"
+  description: "Wraps /speckit-implement in the Red-Green-Refactor cycle for Go: list the scenarios, then for each one write a failing test, watch it fail on its assertion (a compile or vet failure, `undefined:` included, is never Red), write the simplest code that passes, and refactor with the suite green. The suite is `go test ./...` from the module's go.mod, unless the project's own entry point runs `go test`; narrowed with -run during Red and Green. Gated at the end by a full test run and check-tests-accompany.py, which fails when Go production source changed with no *_test.go change (generated files, testdata/, vendor/ and non-Go files never demand a test). Coexists with tdd and tdd-ios: it judges Go files only. Optional Jev assist (the shared jev.py helper, typesafe-sdk Python package installed lazily on first use) answers the per-cycle judgment calls when TYPESAFE_API_KEY is set; SPECKIT_JEV=off disables it. See presets/tdd-go/README.md."
+  author: "imosquera"
+  repository: "https://github.com/imosquera/speckit-squads"
+  license: "MIT"
+
+requires:
+  speckit_version: ">=0.6.0"
+
+provides:
+  scripts:
+    - name: "check-tests-accompany"
+      file: "scripts/py/check-tests-accompany.py"
+      command: "speckit.implement"
+      executable: true
+    - name: "jev"
+      file: "scripts/py/jev.py"
+      command: "speckit.implement"
+      executable: true
+    - name: "selftest-tdd"
+      file: "scripts/py/selftest-tdd.py"
+      executable: true
+
+  templates:
+    - type: "command"
+      name: "speckit.implement"
+      file: "commands/speckit.implement.md"
+      description: "Composable wrapper for /speckit-implement that drives every Go task through Red-Green-Refactor and gates completion on a green `go test ./...` with tests accompanying every production change."
+      strategy: "wrap"
+
+tags:
+  - "implement"
+  - "tdd"
+  - "testing"
+  - "governance"
+  - "go"

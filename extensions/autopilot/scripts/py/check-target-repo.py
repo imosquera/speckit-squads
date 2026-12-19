@@ -2,22 +2,26 @@
 # Do the files this issue asks us to change live in the repo this run is bound to?
 # Usage: check-target-repo.py [--repo-root <dir>] <path>...
 #        check-target-repo.py [--repo-root <dir>] --kind
-# Prints INSIDE:/FOREIGN:/OUTSIDE: per target, then (iOS repos only) the repo's iOS
-# target, then a verdict the skill reads:
+# Prints INSIDE:/FOREIGN:/OUTSIDE: per target, then (iOS and Go repos only) the repo's
+# iOS target and Go modules, then a verdict the skill reads:
 #   KIND: workspace|project|package <relpath>   (omitted when there is none, so a
 #                                                web/Node/Python repo's output is unchanged)
+#   KIND: go <relpath to go.mod>                (one line per Go module)
 #   OK: N target(s) inside <repo>           exit 0
 #   BLOCKED: N of N target(s) not in <repo>  exit 1   (usage/env errors: exit 2)
 # Repo identity is the git COMMON dir, not the toplevel: autopilot runs in a
 # worktree, whose toplevel differs from the main repo's (issue #34).
 #
-# `--kind` prints only the KIND line, `KIND: none` included (exit 0 when an iOS
-# target was found, 1 for `none`), which is how the skill picks `xcodebuild
-# -workspace`/`-project` vs `swift build`/`swift test` for its gates — or, on `none`,
-# keeps the web/Node/Python gates. Preference: an .xcworkspace (it carries the
-# SPM/CocoaPods wiring) over an .xcodeproj over a Package.swift; shallowest first,
-# then by name. Bundles are not descended into, so the .xcworkspace every
-# .xcodeproj embeds never counts, and build/vendor dirs are skipped.
+# `--kind` prints only the KIND lines, or `KIND: none` (exit 0 when an iOS target or
+# a Go module was found, 1 for `none`), which is how the skill picks `xcodebuild
+# -workspace`/`-project` vs `swift build`/`swift test` for its iOS gates and adds
+# `go vet ./... && go test ./...` in each Go module's directory — or, on `none`,
+# keeps only the web/Node/Python gates. A mixed repo gets one line per stack: the
+# iOS line first (at most one), then every go.mod, shallowest first. iOS
+# preference: an .xcworkspace (it carries the SPM/CocoaPods wiring) over an
+# .xcodeproj over a Package.swift; shallowest first, then by name. Bundles are not descended into, so the .xcworkspace every
+# .xcodeproj embeds never counts, and build/vendor dirs are skipped, as is Go's
+# `testdata/` (a go.mod there is a fixture the go tool ignores).
 import sys
 if sys.version_info < (3, 11):  # macOS /usr/bin/python3 is 3.9: refuse, never crash into a verdict
     sys.stderr.write(f"error: {sys.argv[0]} needs Python >= 3.11, not {sys.version.split()[0]} ({sys.executable})\n"); sys.exit(2)
@@ -49,7 +53,7 @@ def toplevel(d, fallback):
     return out if ok else fallback
 
 
-SKIP_DIRS = {".git", ".build", ".swiftpm", "build", "DerivedData", "Pods", "Carthage", "node_modules", "vendor"}
+SKIP_DIRS = {".git", ".build", ".swiftpm", "build", "DerivedData", "Pods", "Carthage", "node_modules", "vendor", "testdata"}
 RANK = {"workspace": 0, "project": 1, "package": 2}
 
 
@@ -78,9 +82,9 @@ def _name_key(path):
     return prim, sec, ter
 
 
-def detect_kind(root, max_depth=3):
-    """The repo's iOS target, searched to depth 3 below `root`."""
-    found = []
+def detect_kinds(root, max_depth=3):
+    """(the repo's iOS target or None, [relpath of every go.mod]), searched to depth 3 below `root`."""
+    found, gomods = [], []
 
     def walk(d, depth):
         try:
@@ -102,17 +106,20 @@ def detect_kind(root, max_depth=3):
                     walk(p, depth + 1)
             elif e.name == "Package.swift":
                 found.append(("package", p, depth))
+            elif e.name == "go.mod":
+                gomods.append((p, depth))
 
     walk(root, 0)
     found.sort(key=lambda f: (RANK[f[0]], f[2], _name_key(f[1])))
-    if not found:
-        return None
-    kind, path, _ = found[0]
-    return kind, os.path.relpath(path, root)
+    gomods.sort(key=lambda g: (g[1], _name_key(g[0])))
+    ios = (found[0][0], os.path.relpath(found[0][1], root)) if found else None
+    return ios, [os.path.relpath(p, root) for p, _ in gomods]
 
 
-def kind_line(k):
-    return f"KIND: {k[0]} {k[1]}" if k else "KIND: none"
+def kind_lines(root):
+    """One KIND line per stack found (iOS first, then each Go module); [] for none."""
+    ios, gomods = detect_kinds(root)
+    return ([f"KIND: {ios[0]} {ios[1]}"] if ios else []) + [f"KIND: go {g}" for g in gomods]
 
 
 def main():
@@ -127,9 +134,9 @@ def main():
 
     if args and args[0] == "--kind":
         d = repo_root or os.getcwd()
-        k = detect_kind(toplevel(d, d))
-        print(kind_line(k))
-        sys.exit(0 if k else 1)
+        lines = kind_lines(toplevel(d, d))
+        print("\n".join(lines) if lines else "KIND: none")
+        sys.exit(0 if lines else 1)
 
     if not args:
         sys.stderr.write("[autopilot] Usage: check-target-repo.py [--repo-root <dir>] <path>... | --kind\n")
@@ -166,11 +173,10 @@ def main():
             print(f"FOREIGN: {target} → {toplevel(probe, theirs)}", flush=True)
             bad += 1
 
-    # Only an iOS target is reported here; `KIND: none` would just be noise ahead of the
+    # Only iOS/Go targets are reported here; `KIND: none` would just be noise ahead of the
     # verdict for a web repo. The verdict stays the last line and alone sets the exit code.
-    kind = detect_kind(ours_name)
-    if kind:
-        print(kind_line(kind))
+    for line in kind_lines(ours_name):
+        print(line)
 
     if bad == 0:
         print(f"OK: {len(args)} target(s) inside {ours_name}")

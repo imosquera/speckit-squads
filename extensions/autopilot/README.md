@@ -164,9 +164,11 @@ Autopilot's gates build and test the project, unattended, so the skill resolves
   `KIND: package Package.swift` (that preference order; shallowest first; bundles
   are not descended into, so the `project.xcworkspace` inside every `.xcodeproj`
   never counts; `.build`, `DerivedData`, `Pods`, `Carthage`, `node_modules` are
-  skipped). It also prints `KIND: go <dir>/go.mod` for every Go module (shallowest
-  first; `testdata/` and `vendor/` skipped), after the iOS line in a mixed repo.
-  Exit 1 with `KIND: none` — the skill then checks for an XcodeGen
+  skipped). It also prints `KIND: go <dir>/go.mod` for every Go module git knows
+  about, at any depth (shallowest first; `testdata/` and `vendor/` skipped), after the
+  iOS line in a mixed repo; a module under a `go.work` that does not `use` it ends in
+  ` GOWORK=off`, and its gate runs with that set.
+  With no iOS line (`KIND: none`, exit 1, or Go lines only) the skill checks for an XcodeGen
   `project.yml` or Tuist `Project.swift` to generate from, and if there is none it
   treats the repo as **web / Node / Python** and keeps the typecheck / tests / lint
   gates. Those gates also run on the web part of a mixed repo (a TypeScript app

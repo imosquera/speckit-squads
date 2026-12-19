@@ -370,6 +370,118 @@ for name, src, what in [
     if "cannot lex Go source" not in out or what not in out:
         bad(f"{name} not named", out)
 
+# --- review fixes, one case each
+print("review fixes")
+
+
+def scan_src(rel: str, src: str) -> tuple[str, int, str]:
+    write(rel, src, GOF)
+    out, st = pdv(["scan", rel], GOF)
+    return out, st, findings_of(out)
+
+
+# 1. gofmt's `} else if v, ok := x.(T); ok {` is comma-ok, not an unchecked assertion
+out, st, got = scan_src("fix1/a.go", """package a
+
+func f(x any) {
+\tif x == nil {
+\t} else if s, ok := x.(string); ok {
+\t\t_ = s
+\t}
+}
+""")
+if got == "3:PDV001":
+    print("  ok   `} else if v, ok := x.(T); ok {` is not PDV004")
+else:
+    bad("`} else if` comma-ok", f"want: 3:PDV001\ngot:  {got}\n{out}")
+
+# 2. `any` in an interface method's signature is flagged; a type-set element is not
+out, st, got = scan_src("fix2/a.go", """package a
+
+type Store interface {
+\tGet() any
+\tM(k string) map[string]interface{}
+\tPut(v any) error
+}
+
+type Getter interface{ Get() any }
+
+type Constraint interface {
+\t~int | any
+}
+""")
+want = "4:PDV001 5:PDV001 6:PDV001 9:PDV001"
+if got == want:
+    print("  ok   interface method results/params are PDV001, type-set elements are not")
+else:
+    bad("interface method specs", f"want: {want}\ngot:  {got}\n{out}")
+
+# 3. the plan wrapper owns a per-language H2 and never nests in a shared one
+plan = read(os.path.join(PRESET, "commands/speckit.plan.md"))
+if "`## Parse Boundaries — Go`" in plan and "### Go" not in plan:
+    print("  ok   the plan wrapper owns `## Parse Boundaries — Go`, no nested `### Go`")
+else:
+    bad("plan wrapper heading")
+
+# 4. Unmarshal… methods are parsers; a handler decoding a body is still flagged
+out, st, got = scan_src("fix4/a.go", """package user
+
+import (
+\t"encoding/json"
+\t"net/http"
+\tyaml "gopkg.in/yaml.v2"
+)
+
+func (e *Email) UnmarshalJSON(b []byte) error {
+\tvar s string
+\tif err := json.Unmarshal(b, &s); err != nil {
+\t\treturn err
+\t}
+\treturn nil
+}
+
+func (e *Email) UnmarshalYAML(unmarshal func(interface{}) error) error {
+\tvar raw []byte
+\treturn yaml.Unmarshal(raw, e)
+}
+
+func Handle(w http.ResponseWriter, r *http.Request) {
+\tvar e Email
+\t_ = json.NewDecoder(r.Body).Decode(&e)
+}
+""")
+if got == "24:PDV002":
+    print("  ok   decoding inside Unmarshal… methods is allowed; a handler's decode is PDV002")
+else:
+    bad("Unmarshal… method exemption", f"want: 24:PDV002\ngot:  {got}\n{out}")
+
+# 5. an unreadable file is a scan that could not run, never a clean pass
+write("fix5/a.go", "package a\n", GOF)
+os.chmod(os.path.join(GOF, "fix5/a.go"), 0)
+try:
+    if os.access(os.path.join(GOF, "fix5/a.go"), os.R_OK):
+        print("  skip unreadable-file case (running as a user who can read mode 000)")
+    else:
+        out, st = pdv(["scan", "fix5/a.go"], GOF)
+        check("an unreadable file exits 3, not 0", 3, st, out)
+        if "cannot read" not in out:
+            bad("unreadable file not named", out)
+finally:
+    os.chmod(os.path.join(GOF, "fix5/a.go"), 0o644)
+
+# 6. --new-only with explicit cwd-relative and absolute paths resolves the base
+#    copy by its repo-root-relative path
+git("checkout", "-q", "main")
+git("checkout", "-qb", "explicit")
+with open(os.path.join(TMP, "pkg/old.go"), "a", encoding="utf-8", newline="") as fh:
+    fh.write("func Newer(w any) {}\n")
+git("commit", "-qam", "explicit")
+for label, arg in [("cwd-relative", "old.go"), ("absolute", os.path.join(TMP, "pkg/old.go"))]:
+    out, st = pdv(["scan", "--base", "main", "--new-only", arg], os.path.join(TMP, "pkg"))
+    check(f"--new-only with a {label} path still fails on the new finding", 1, st, out)
+    if "func Handle" in out or "ignored 1 pre-existing" not in out or "func Newer" not in out:
+        bad(f"--new-only with a {label} path did not subtract the pre-existing finding", out)
+
 # --- the prompt's exit contract is internally consistent
 cmd_lines = read(os.path.join(PRESET, "commands/speckit.implement.md")).split("\n")
 

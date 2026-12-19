@@ -141,7 +141,10 @@ the core flow dispatches (see *Subagents* below):
 > per-scenario record, whatever the outcome.
 >
 > - **Exit 0: act on `decision`.**
->   - `red-reason`: `expected_red` → go to Green. `harness_error` → fix the
+>   - `red-reason`: `expected_red` → go to Green — **unless** the output shows
+>     a compile error (`undefined:`), `[build failed]` or `[setup failed]`:
+>     Jev folds a missing symbol into `expected_red`, but in Go that is never
+>     Red (step 3). Stub the symbol and rerun. `harness_error` → fix the
 >     test or harness and rerun. `passes_immediately` → stop and investigate,
 >     as step 3 says.
 >   - `baseline`: `regression` → yours: smallest fix, or revert to the last

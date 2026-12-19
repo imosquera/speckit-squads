@@ -33,7 +33,9 @@ queue payloads, database rows), prefer parsing over validating:
    `io.Reader` and goes straight into a parser. `any`, `interface{}` and
    `map[string]any` never appear in domain signatures, struct fields or
    declarations; `json.Unmarshal` / `json.NewDecoder` (and xml/yaml) are used
-   only inside a parser module.
+   only inside a parser module or an Unmarshal… method body. A handler that
+   decodes a request body calls the parser; it never calls `json.Unmarshal` /
+   `json.NewDecoder(r.Body).Decode` itself, even into a domain type.
 2. **Parse into defined domain types.** Turn `string` into `Email`, `int64` into
    `UserID`: `type UserID string`, or a struct with unexported fields
    (`type Email struct{ raw string }`) when the invariant matters, so code
@@ -41,8 +43,8 @@ queue payloads, database rows), prefer parsing over validating:
    become unrepresentable; downstream code trusts the type instead of
    re-checking.
 3. **Parsers are constructors that return an error.**
-   `func ParseEmail(s string) (Email, error)`, or an `UnmarshalJSON` /
-   `UnmarshalText` method, returns the domain type or an `error`. Do not add
+   `func ParseEmail(s string) (Email, error)`, or an
+   `UnmarshalJSON`/`UnmarshalText`/`UnmarshalYAML`/`UnmarshalXML` method, returns the domain type or an `error`. Do not add
    `func IsValidX(s string) bool` / `ValidateX(...) bool` helpers that callers
    must remember to run.
 4. **Assertions are checked.** Use `v, ok := x.(T)` or a type switch and return
@@ -77,12 +79,15 @@ scan of the Go (`.go`) changed during this run.
    | Rule | Flags | Where |
    |---|---|---|
    | `PDV001` | `any` / `interface{}` in a func signature, struct field, var or type declaration (not `[T any]` constraints) | outside parser modules |
-   | `PDV002` | `Unmarshal` / `NewDecoder` from `encoding/json`, `encoding/xml`, `gopkg.in/yaml.v2`/`v3`, `sigs.k8s.io/yaml` | outside parser modules |
+   | `PDV002` | `Unmarshal` / `NewDecoder` from `encoding/json`, `encoding/xml`, `gopkg.in/yaml.v2`/`v3`, `sigs.k8s.io/yaml` | outside parser modules and Unmarshal… method bodies |
    | `PDV003` | `func Is…` / `Has…` / `Validate…` / `Check…` / `Valid…` returning only `bool` from a `string`, `[]byte`, map or `any` input | everywhere |
    | `PDV004` | an unchecked type assertion `x.(T)` (comma-ok and type switches are fine) | outside parser modules |
 
    A **parser module** is a package named `parse`, `parser`, `codec`, `dto` or
-   `wire`, or a file named `*_parse.go` / `*_codec.go`. `_test.go` files,
+   `wire`, or a file named `*_parse.go` / `*_codec.go`. An
+   `UnmarshalJSON`/`UnmarshalText`/`UnmarshalYAML`/`UnmarshalXML` method is a parser wherever it lives: the decoding
+   calls in its body and `any` in its (interface-fixed) signature are not
+   reported. `_test.go` files,
    `vendor/`, `testdata/` and `.specify/` are never scanned, and a generated
    file (`// Code generated … DO NOT EDIT.`) yields no findings.
 
@@ -130,8 +135,8 @@ scan of the Go (`.go`) changed during this run.
      assertion with a parser that returns a precise type or an error (this is
      the default and preferred outcome), or
    - **Waive it at the boundary** — if the finding is legitimate raw handling
-     *inside a parser* the scanner did not recognise as one (an
-     `UnmarshalJSON` method outside a parser module, say), add a
+     *inside a parser* the scanner did not recognise as one (a `ParseX`
+     constructor outside a parser module that must decode raw JSON, say), add a
      `// parse-dont-validate: allow PDVxxx (<reason>)` comment on that line or
      the line above. Waive only at the trusted parser boundary; a waiver
      anywhere else is the bug this preset exists to catch.

@@ -43,6 +43,27 @@ def run(root, *args):
     return r.stdout.splitlines(), r.returncode
 
 
+def write(root, rel, text):
+    p = os.path.join(root, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "w").write(text)
+    return root
+
+
+eq(run(repo(["apps/x/svc/api/go.mod"]), "--kind"), (["KIND: go apps/x/svc/api/go.mod"], 0),
+   "go module deeper than the iOS depth limit")
+ws = repo(["a/go.mod", "b/go.mod", "examples/ex/go.mod"])
+write(ws, "go.work", "go 1.22\nuse (\n\t./a\n\t./b // the lib\n)\n")
+eq(run(ws, "--kind"), (["KIND: go a/go.mod", "KIND: go b/go.mod", "KIND: go examples/ex/go.mod GOWORK=off"], 0),
+   "go.work: unused module runs with GOWORK=off")
+single = repo(["go.mod", "tools/go.mod"])
+write(single, "go.work", "go 1.22\nuse .\n")
+eq(run(single, "--kind"), (["KIND: go go.mod", "KIND: go tools/go.mod GOWORK=off"], 0), "go.work single-line use")
+ign = repo(["go.mod", "scratch/go.mod"])
+write(ign, ".gitignore", "scratch/\n")
+eq(run(ign, "--kind"), (["KIND: go go.mod"], 0), "gitignored go.mod is not gated")
+
+
 eq(run(repo(["package.json"]), "--kind"), (["KIND: none"], 1), "web repo: none, exit 1")
 eq(run(repo(["go.mod", "main.go"]), "--kind"), (["KIND: go go.mod"], 0), "go module at the root")
 eq(run(repo(["web/package.json", "backend/go.mod", "tools/go.mod", "go.mod"]), "--kind"),

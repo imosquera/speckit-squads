@@ -44,6 +44,9 @@ Parser modules — where `any`, raw deserialization and type assertions are
 sanctioned (PDV001, PDV002, PDV004 are not reported there; PDV003 still is):
   * a package named `parse`, `parser`, `codec`, `dto` or `wire`;
   * a file named `*_parse.go` or `*_codec.go`.
+An `UnmarshalJSON`/`UnmarshalText`/`UnmarshalYAML`/`UnmarshalXML` method is a
+parser wherever it lives: PDV002 is not reported in its body, nor PDV001 in
+its interface-fixed signature.
 
 Runs under python3 (`#!/usr/bin/env python3`, 3.11+); stdlib only.
 
@@ -99,7 +102,9 @@ CHECKLIST: list[tuple[str, str, str]] = [
     ('PDV002', 'Raw deserialization stays in a parser module',
      '`json.Unmarshal` / `json.NewDecoder` and the same for encoding/xml and '
      'yaml (gopkg.in/yaml.v2/v3, sigs.k8s.io/yaml) belong in a parser module '
-     'that hands back a domain type built by a `ParseX` constructor.'),
+     'that hands back a domain type built by a `ParseX` constructor, or in an '
+     'UnmarshalJSON/Text/YAML/XML method body (a parser wherever it lives). A '
+     'handler decoding a request body calls the parser instead.'),
     ('PDV003', 'No boolean validators',
      'A `func IsValidX(s string) bool` / `ValidateX` / `CheckX` / `HasX` that '
      'takes a string, []byte, map or any throws information away the instant '
@@ -181,8 +186,9 @@ def read_text(p: str) -> str:
     try:
         with open(p, 'rb') as fh:
             data = fh.read()
-    except (OSError, ValueError):
-        return ''
+    except (OSError, ValueError) as e:
+        # An unreadable file is a scan that could not run, never a clean one.
+        raise ScanError(f'{p}: cannot read: {e}') from None
     return data.decode('utf-8-sig', errors='replace')
 
 
@@ -425,8 +431,13 @@ RAW_PARAM_RE = re.compile(r'\bstring\b|\[\]\s*byte\b|\bmap\s*\[|(?<![\w.])any\b|
 BOOL_RESULT_RE = re.compile(r'[ \t]*(?:bool|\([ \t]*(?:\w+[ \t]+)?bool[ \t]*\))[ \t]*(?:\{|\r|\n|$)')
 ASSERT_RE = re.compile(r'(?<=[\w)\]])\s*\.\s*\(')
 COMMA_OK_PREFIX_RE = re.compile(
-    r'^\s*(?:(?:else\s+)?if\s+|switch\s+)?(?:var\s+)?[\w.]+\s*,\s*[\w.]+\s*(?::=|=)\s*[^,=]*$')
+    r'^\s*(?:\}\s*)?(?:(?:else\s+)?if\s+|switch\s+)?(?:var\s+)?[\w.]+\s*,\s*[\w.]+\s*(?::=|=)\s*[^,=]*$')
 LOCAL_DECL_RE = re.compile(r'^\s*(?:var|type)\b')
+# Unmarshaler methods ARE the parser: the decoding calls in their bodies are
+# sanctioned (PDV002), and their signatures are fixed by the interface they
+# implement — yaml.v2's `UnmarshalYAML(unmarshal func(interface{}) error)` —
+# so PDV001 is not reported there either.
+UNMARSHALER_RE = re.compile(r'\bfunc\s*\([^()]*\)\s*Unmarshal(?:JSON|Text|YAML|XML)\s*\(')
 
 
 def go_hits(src: str, file_is_parser: bool) -> list[tuple[str, int]]:
@@ -449,6 +460,10 @@ def go_hits(src: str, file_is_parser: bool) -> list[tuple[str, int]]:
     tparam_spans: list[tuple[int, int]] = []
     bodies: list[tuple[int, int]] = []
     sigs: list[tuple[int, int]] = []
+    unmarshalers: list[tuple[int, int]] = []
+    for m in UNMARSHALER_RE.finditer(s):
+        _, sig, body = func_parts(s, m.start(), match)
+        unmarshalers.append((m.start(), body[1] if body else sig[1]))
     for m in FUNC_RE.finditer(s):
         tps, sig, body = func_parts(s, m.start(), match)
         tparam_spans.extend(tps)
@@ -470,16 +485,21 @@ def go_hits(src: str, file_is_parser: bool) -> list[tuple[str, int]]:
         return any(a < at < b for a, b in spans)
 
     def embedded_element(at: int) -> bool:
-        """Directly inside a non-empty `interface{ … }`: a constraint element."""
+        """Directly inside a non-empty `interface{ … }` as a type-set element
+        (`interface{ ~int | any }`), not in a method spec's result
+        (`Get() any`): no `(` before it on its line within the interface."""
         p = parent[at]
-        return p >= 0 and s[p] == '{' and word_before(s, p) == 'interface'
+        if not (p >= 0 and s[p] == '{' and word_before(s, p) == 'interface'):
+            return False
+        start = max(p + 1, starts[line_of(at) - 1])
+        return '(' not in s[start:at]
 
     hits: list[tuple[str, int]] = []
 
     # PDV001 — `any` / `interface{}` in declarations and signatures.
     for m in ANY_RE.finditer(s):
         at = m.start()
-        if within(at, tparam_spans) or embedded_element(at):
+        if within(at, tparam_spans) or embedded_element(at) or within(at, unmarshalers):
             continue
         if within(at, bodies):
             # Inside a body only declarations count: a local var/type line or a
@@ -495,6 +515,8 @@ def go_hits(src: str, file_is_parser: bool) -> list[tuple[str, int]]:
     if names:
         alt = '|'.join(re.escape(n) for n in sorted(names))
         for m in re.finditer(rf'(?<![\w.])(?:{alt})\s*\.\s*(?:Unmarshal|NewDecoder)\b', s):
+            if within(m.start(), unmarshalers):
+                continue
             hits.append(('PDV002', line_of(m.start())))
 
     # PDV003 — bool validators over a raw input.
@@ -672,15 +694,23 @@ def preexisting(targets: list[str], commit: str) -> set[tuple[str, str, str]]:
     tmp = tempfile.mkdtemp(prefix='pdv-')
     try:
         restored: dict[str, str] = {}
+        root = git_root()
         for p in targets:
+            # `git show <commit>:<path>` takes a repo-root-relative path; an
+            # explicit path may be cwd-relative or absolute.
+            if root is None:
+                continue
+            rel = os.path.relpath(os.path.realpath(p), os.path.realpath(root))
+            if rel.startswith('..'):
+                continue
             try:
-                blob = subprocess.run(['git', 'show', f'{commit}:{p}'],
+                blob = subprocess.run(['git', 'show', f'{commit}:{rel}'],
                                       capture_output=True, stdin=subprocess.DEVNULL)
             except OSError:
                 continue
             if blob.returncode != 0:
                 continue  # added on this branch — all new
-            dest = os.path.join(tmp, p)
+            dest = os.path.join(tmp, rel)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             with open(dest, 'wb') as fh:
                 fh.write(blob.stdout)

@@ -6,7 +6,8 @@
 # iOS target and Go modules, then a verdict the skill reads:
 #   KIND: workspace|project|package <relpath>   (omitted when there is none, so a
 #                                                web/Node/Python repo's output is unchanged)
-#   KIND: go <relpath to go.mod>                (one line per Go module)
+#   KIND: go <relpath to go.mod> [GOWORK=off]   (one line per Go module, any depth;
+#                                                GOWORK=off: under a go.work that doesn't `use` it)
 #   OK: N target(s) inside <repo>           exit 0
 #   BLOCKED: N of N target(s) not in <repo>  exit 1   (usage/env errors: exit 2)
 # Repo identity is the git COMMON dir, not the toplevel: autopilot runs in a
@@ -82,9 +83,57 @@ def _name_key(path):
     return prim, sec, ter
 
 
+GO_SKIP = {"vendor", "testdata", "node_modules"}
+
+
+def go_use_dirs(work):
+    """The module dirs a go.work's `use` directives name, normalized relative to its dir."""
+    try:
+        text = open(work, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return set()
+    dirs, block = set(), False
+    for line in text.splitlines():
+        line = line.split("//", 1)[0].strip()
+        if block:
+            if line == ")":
+                block = False
+            elif line:
+                dirs.add(os.path.normpath(line.strip('"')))
+        elif line == "use (":
+            block = True
+        elif line.startswith("use "):
+            dirs.add(os.path.normpath(line[4:].strip().strip('"')))
+    return dirs
+
+
+def go_modules(root):
+    """[(relpath of go.mod, gowork_off)] for every go.mod git knows about (tracked or
+    untracked-not-ignored), at any depth. Not the depth-3 walk: Go monorepos nest
+    deeper (services/<team>/<svc>), and install-deps sees the same list. A module
+    under a go.work that does not `use` it fails `go vet ./...` in workspace mode
+    ("directory prefix . does not contain modules listed in go.work"), so it is
+    marked to run with GOWORK=off."""
+    ok, out = git(root, "-c", "core.quotePath=false", "ls-files", "--cached", "--others",
+                  "--exclude-standard", "--", "go.mod", "*/go.mod", "go.work", "*/go.work")
+    if not ok:
+        return []
+    paths = sorted({p for p in out.split("\n") if p and not GO_SKIP & set(p.split("/")[:-1])})
+    works = [os.path.dirname(p) for p in paths if p.endswith("go.work")]
+    mods = []
+    for p in (p for p in paths if p.endswith("go.mod")):
+        d = os.path.dirname(p)
+        governing = max((w for w in works if w == "" or d == w or d.startswith(w + "/")), key=len, default=None)
+        off = governing is not None and os.path.relpath(d or ".", governing or ".") not in go_use_dirs(
+            os.path.join(root, governing, "go.work"))
+        mods.append((p, off))
+    mods.sort(key=lambda m: (m[0].count("/"), _name_key(m[0])))
+    return mods
+
+
 def detect_kinds(root, max_depth=3):
-    """(the repo's iOS target or None, [relpath of every go.mod]), searched to depth 3 below `root`."""
-    found, gomods = [], []
+    """(the repo's iOS target or None, [(go.mod relpath, gowork_off)]); iOS searched to depth 3."""
+    found = []
 
     def walk(d, depth):
         try:
@@ -106,20 +155,17 @@ def detect_kinds(root, max_depth=3):
                     walk(p, depth + 1)
             elif e.name == "Package.swift":
                 found.append(("package", p, depth))
-            elif e.name == "go.mod":
-                gomods.append((p, depth))
 
     walk(root, 0)
     found.sort(key=lambda f: (RANK[f[0]], f[2], _name_key(f[1])))
-    gomods.sort(key=lambda g: (g[1], _name_key(g[0])))
     ios = (found[0][0], os.path.relpath(found[0][1], root)) if found else None
-    return ios, [os.path.relpath(p, root) for p, _ in gomods]
+    return ios, go_modules(root)
 
 
 def kind_lines(root):
     """One KIND line per stack found (iOS first, then each Go module); [] for none."""
     ios, gomods = detect_kinds(root)
-    return ([f"KIND: {ios[0]} {ios[1]}"] if ios else []) + [f"KIND: go {g}" for g in gomods]
+    return ([f"KIND: {ios[0]} {ios[1]}"] if ios else []) + [f"KIND: go {g}{' GOWORK=off' if off else ''}" for g, off in gomods]
 
 
 def main():

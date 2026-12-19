@@ -15,7 +15,8 @@ resolved. Mintfile and Brewfile are left alone (machine-wide tools, not per-chec
 
 Go: a tracked go.mod (outside vendor/ and testdata/) gets `go mod download` in its
 directory. The module cache is machine-wide, so the base checkout has no marker to
-consult: a tracked go.mod is the signal. A tracked go.work covers every module under
+consult: a tracked go.mod with a tracked go.sum beside it is the signal (without the
+go.sum there is nothing pinned, and the download would write one into the worktree). A tracked go.work covers every module under
 its directory, which is then downloaded once, at the go.work's directory.
 
 A repo with both (e.g. a React Native app) gets both: the Node / Python / Go installs run
@@ -155,7 +156,11 @@ def main() -> int:
     def under_work(rel: str) -> bool:
         return any(w == "." or rel == w or rel.startswith(f"{w}/") for w in go_work)
 
-    go_dirs = js_sorted(go_work | {d for d in go_tracked("go.mod") if not under_work(d)})
+    # A module with no tracked go.sum has nothing pinned to fetch, and `go mod download`
+    # would write one (even under -mod=readonly), leaving a fresh worktree dirty for the
+    # first auto-commit to sweep up.
+    go_sum = go_tracked("go.sum")
+    go_dirs = js_sorted(go_work | {d for d in go_tracked("go.mod") if not under_work(d) and d in go_sum})
     if not manifest_dirs and not ios_dirs and not go_dirs:
         return 0
 

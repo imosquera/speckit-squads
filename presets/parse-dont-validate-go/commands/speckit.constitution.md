@@ -117,16 +117,17 @@ in the module.
   only inside that parser. `any` / `interface{}` and `map[string]any` are
   prohibited in domain signatures, struct fields and declarations, and
   `json.Unmarshal` / `json.NewDecoder` (and their xml/yaml counterparts) are
-  confined to parser modules: a package named `parse`, `parser`, `codec`, `dto`
-  or `wire`, or a file named `*_parse.go` / `*_codec.go`.
+  confined to parser modules — a package named `parse`, `parser`, `codec`, `dto`
+  or `wire`, or a file named `*_parse.go` / `*_codec.go` — and to the bodies of
+  `UnmarshalJSON`/`UnmarshalText`/`UnmarshalYAML`/`UnmarshalXML` methods, which are parsers wherever they live.
 - **Domain types**: Values the program has earned the right to trust MUST be
   encoded as distinct defined types (e.g. `type UserID string`,
   `type Email struct{ raw string }`), not bare `string`/`int`. A type whose
   invariant matters MUST keep its fields unexported so the only way to obtain
   one outside its package is its parser.
 - **Parsers, not validators**: A parser is a constructor
-  `func ParseX(raw …) (X, error)` (or an `UnmarshalJSON`/`UnmarshalText` method
-  inside a parser module) that returns the domain type or an error. Boolean
+  `func ParseX(raw …) (X, error)` (or an `UnmarshalJSON`/`UnmarshalText`/`UnmarshalYAML`/`UnmarshalXML`
+  method) that returns the domain type or an error. Boolean
   `IsValidX` / `ValidateX` / `CheckX` functions returning only `bool` from a
   raw input are prohibited.
 - **No forged or panicking conversions**: A type assertion MUST use the

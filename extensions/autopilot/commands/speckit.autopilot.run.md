@@ -177,15 +177,18 @@ step after writing code is worse than one that never starts.
    part**. The web / Node / Python gates still run on whatever part of the repo
    carries its own `package.json`/`pyproject.toml` (a TypeScript web app beside a Go
    backend), whatever the `KIND` lines say.
-   - `KIND: none` — first check for an iOS project generator (`project.yml` →
-     `xcodegen generate`, `Project.swift` → `tuist generate`) and re-run `--kind`
-     after generating. If there is still no iOS target, this is a **web / Node /
+   - **No iOS line** (`KIND: none`, or only `KIND: go` lines) — first check for an
+     iOS project generator (`project.yml` → `xcodegen generate`, `Project.swift` →
+     `tuist generate`) and re-run `--kind` after generating; a Go module beside an
+     XcodeGen app must not hide the app's gates. If there is still no iOS target, this is a **web / Node /
      Python** project: nothing more to resolve here — Steps 7–8 use its
      typecheck/tests/lint gates, and none of the iOS-only rules below apply. (The
      non-zero exit is just the "no iOS target or Go module" answer, not a failure.)
    - `KIND: go <dir>/go.mod` is a **Go module**: its gate is
      `go vet ./... && go test ./...` run in `<dir>` (plain, no `-race`), once per
-     module line. Check `go version` now; no `go` on `PATH` is a **Missing
+     module line. A line ending in `GOWORK=off` is a module under a `go.work` that
+     does not `use` it: prefix both commands with `GOWORK=off`, or `./...` fails in
+     workspace mode before any code is checked. Check `go version` now; no `go` on `PATH` is a **Missing
      capability** stop. The project's own test entry point — a `test` target in
      the `Makefile`, a `package.json` script, a command the constitution or
      `CLAUDE.md` names — replaces the `go test ./...` half only if it runs
@@ -952,7 +955,8 @@ Run `/speckit-implement`. Then, because you're unattended:
     its own `vitest.config.ts` / `eslint.config.js` and a local `npm install` before
     its tools resolve.
   - **Go (each `KIND: go <dir>/go.mod`).** In every module directory,
-    `go vet ./... && go test ./...` must pass, plus the constitution audit and any
+    `go vet ./... && go test ./...` must pass (with `GOWORK=off` for a line that
+    ends in it), plus the constitution audit and any
     preset scanner. If Preflight recorded the project's own `go test` entry point,
     it replaces only the `go test ./...` half:
     ```bash

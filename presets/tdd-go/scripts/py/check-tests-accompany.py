@@ -28,7 +28,7 @@ import subprocess
 
 
 def git(*args):
-    r = subprocess.run(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    r = subprocess.run(["git", "-c", "core.quotePath=false", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     return r.stdout.decode("utf-8", errors="replace").strip() if r.returncode == 0 else None
 
 

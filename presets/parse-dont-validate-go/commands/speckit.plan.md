@@ -22,24 +22,26 @@ Run the core plan flow first so that `plan.md` exists before the gate is applied
 
 {CORE_TEMPLATE}
 
-### Mandatory "Parse Boundaries" section
+### Mandatory "Parse Boundaries — Go" section
 
-After the core flow has produced `plan.md`, make sure it has a
-**`## Parse Boundaries`** section, and put the Go half of it under a
-**`### Go`** subsection. This section makes the *parse, don't validate*
-discipline a design decision rather than a write-time afterthought.
+After the core flow has produced `plan.md`, add a
+**`## Parse Boundaries — Go`** section to it. This section makes the *parse,
+don't validate* discipline a design decision rather than a write-time
+afterthought.
 
-The sibling presets (`parse-dont-validate` for TypeScript/Python,
-`parse-dont-validate-ios` for Swift) write the same `## Parse Boundaries`
-heading. If one of them already wrote it, add `### Go` inside the existing
-section rather than a second `## Parse Boundaries`, and never rewrite or remove
-their content.
+The heading is titled per language, like the constitution principles: the
+sibling presets write their own sections (`parse-dont-validate` for
+TypeScript/Python writes `## Parse Boundaries`, `parse-dont-validate-ios` writes
+its own), and a polyglot plan carries one per language. This layer owns
+`## Parse Boundaries — Go` only. Match it by that exact title and, on a re-run,
+replace its body in place; never write inside, rewrite, merge, or remove any
+other section, including another language's `## Parse Boundaries…`.
 
 Apply this gate when the feature is implemented in Go. If the feature has no Go
-surface, write `### Go` with a single line "N/A — no Go in this feature" and
-continue.
+surface, write `## Parse Boundaries — Go` with a single line
+"N/A — no Go in this feature" — inside that section only — and continue.
 
-For a Go feature, the subsection MUST enumerate:
+For a Go feature, the section MUST enumerate:
 
 1. **Trust boundaries** — every point where untrusted data enters the feature
    (HTTP handlers: body, path and query parameters, headers; gRPC/RPC
@@ -58,17 +60,23 @@ For a Go feature, the subsection MUST enumerate:
    called out as its own type.
 3. **Parsers** — for each boundary, the constructor that maps the raw input to a
    domain type: `func ParseEmail(s string) (Email, error)`, or an
-   `UnmarshalJSON`/`UnmarshalText` method when the type is decoded straight out
-   of a payload. Each returns the domain type or an `error`; none returns a bare
-   `bool`, panics, or leaves callers to re-check. Name the package or file that
-   owns each parser: `json.Unmarshal`/`json.NewDecoder` (and xml/yaml), `any`
-   and unchecked type assertions live only in a parser module — a package named
+   `UnmarshalJSON`/`UnmarshalText`/`UnmarshalYAML`/`UnmarshalXML` method when the type is decoded straight out of a payload.
+   Each returns the domain type or an `error`; none returns a bare `bool`,
+   panics, or leaves callers to re-check. Name the package or file that owns
+   each parser: `json.Unmarshal`/`json.NewDecoder` (and xml/yaml), `any` and
+   unchecked type assertions live only in a parser module — a package named
    `parse`, `parser`, `codec`, `dto` or `wire`, or a file named
-   `*_parse.go` / `*_codec.go`.
-4. **Decoding strategy** — decode into wire DTO structs inside the parser module
-   and map them into domain types, or decode straight into domain types whose
-   `UnmarshalJSON` parses — and why. Prefer what the project already uses over
-   new hand-rolled `map[string]any` walking.
+   `*_parse.go` / `*_codec.go` — or, for the decoding calls, in the body of an
+   Unmarshal… method, which is a parser wherever it lives.
+4. **Decoding strategy** — decode into wire DTO structs inside a parser
+   package and map them into domain types (preferred), or give domain types
+   Unmarshal… methods that parse — and why. Either way the code that *receives*
+   the payload (an HTTP handler, a queue consumer) calls the parser
+   (`wire.DecodeUser(body)`, `ParseEmail`) and never `json.Unmarshal` /
+   `json.NewDecoder(r.Body).Decode` itself: outside a parser module that call is
+   flagged by the `/speckit-implement` gate (`PDV002`) even when it decodes into
+   a domain type. Prefer what the project already uses over new hand-rolled
+   `map[string]any` walking.
 
 Do not write the blanket sentence "inputs are validated" — that is the exact
 anti-pattern this section exists to replace. Name the parser, its input, and its
@@ -76,8 +84,8 @@ output type.
 
 ## Failure Policy
 
-- A Go feature whose `plan.md` lacks a substantive `### Go` subsection under
-  `## Parse Boundaries` (boundaries + domain types + parsers) is incomplete.
+- A Go feature whose `plan.md` lacks a substantive `## Parse Boundaries — Go`
+  section (boundaries + domain types + parsers) is incomplete.
   Fill it in before finishing the command.
 - Downstream `/speckit-implement` (under this preset) will scan the written code
   against this design; a plan that hand-waves the boundaries will surface as
@@ -86,7 +94,7 @@ output type.
 ## Completion Report
 
 On success, include:
-- Confirmation that `plan.md` has a `### Go` subsection under
-  `## Parse Boundaries` (or that it is N/A for a feature with no Go).
+- Confirmation that `plan.md` has a `## Parse Boundaries — Go` section (or that
+  it is N/A for a feature with no Go).
 - A one-line summary of the boundaries, domain types, and parsers identified.
 - The normal stock `/speckit-plan` completion summary.

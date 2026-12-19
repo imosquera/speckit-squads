@@ -223,7 +223,9 @@ for kind, manifest in KINDS:
     # A skip never uninstalls: language presets from an earlier --ts/--ios/--go run
     # stay, as the stale snapshot they are, until an install with the flag refreshes
     # them — unless --force removes them below as an unselected group member.
-    stale = [i for i in skip if os.path.isdir(os.path.join(".specify/presets", i))]
+    # Under --force, the members removed below are not "left as is": leave them out.
+    doomed = {o for i in install for o in counterparts.get(i, [])} if force else set()
+    stale = [i for i in skip if i not in doomed and os.path.isdir(os.path.join(".specify/presets", i))]
     if stale:
         print(f"  note: already installed, left as is and not refreshed: {', '.join(stale)} (pass --ts/--ios/--go to refresh)")
     for i in stale:

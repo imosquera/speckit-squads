@@ -370,7 +370,7 @@ try:
     contains("rn-failing", f"{WT}/ios pod install", calls())
 
     # ---- Go: a tracked go.mod is the signal (the module cache is machine-wide)
-    GOMOD = {"go.mod": "module example.com/x\n\ngo 1.22\n"}
+    GOMOD = {"go.mod": "module example.com/x\n\ngo 1.22\n", "go.sum": ""}
 
     print("20. a tracked go.mod -> go mod download there, no base marker needed; vendor/ and testdata/ skipped")
     REPO = make_repo(
@@ -378,6 +378,8 @@ try:
         {
             **GOMOD,
             "tools/go.mod": "module example.com/tools\n",
+            "tools/go.sum": "",
+            "nosum/go.mod": "module example.com/nosum\n",
             "vendor/example.com/dep/go.mod": "module example.com/dep\n",
             "internal/testdata/fixture/go.mod": "module example.com/fixture\n",
         },
@@ -391,6 +393,7 @@ try:
     contains("go tools", f"{WT}/tools go mod download", calls())
     absent("go vendor", "vendor", calls())
     absent("go testdata", "testdata", calls())
+    absent("go no go.sum", "nosum", calls())
     check("go-mods", "downloads twice", "2", str(len(lines())))
 
     print("21. a tracked go.work covers its modules: one download at its directory")
@@ -429,7 +432,7 @@ try:
     print("24. Go runs with Node before iOS: go and npm in phase 0, pod after")
     REPO = make_repo(
         "go-mixed",
-        {**PKG, "package-lock.json": "", "server/go.mod": "module example.com/server\n", "ios/Podfile.lock": "x\n"},
+        {**PKG, "package-lock.json": "", "server/go.mod": "module example.com/server\n", "server/go.sum": "", "ios/Podfile.lock": "x\n"},
     )
     node_modules(REPO, ".")
     installed(REPO, "ios/Pods")

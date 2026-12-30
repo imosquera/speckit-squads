@@ -193,7 +193,7 @@ Examples of foundational tasks (adjust based on your project):
 
 ## Execution Wave DAG
 
-Tasks grouped by dependency resolution. Tasks within the same wave can run in parallel; `/speckit-implement` dispatches a wave's [P] tasks to subagents together and runs the rest inline afterwards, so every task whose file set is disjoint from those of the other tasks in its wave carries [P].
+Tasks grouped by dependency resolution. Tasks within the same wave can run in parallel; `/speckit-implement` dispatches a wave's [P] tasks to subagents together and the rest one at a time afterwards, so every task whose file set is disjoint from those of the other tasks in its wave carries [P].
 
 ```text
 Wave 1 (no dependencies):

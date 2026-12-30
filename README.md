@@ -82,7 +82,7 @@ extensions/   # Spec Kit extensions (commands + hooks)
 
 presets/      # Spec Kit presets (template + command overrides)
   claude-ask-questions/         Interactive clarify/checklist for Claude
-  explicit-task-dependencies/   tasks-template with explicit dependency edges
+  explicit-task-dependencies/   tasks-template with explicit dependency edges; implement runs every task in a subagent on a cheaper model (sonnet in Claude Code, gpt-6.1-terra in Codex)
   functional-constitution/      constitution override that enforces FP governance
   spec-minimal/                 Artifact minimalism: strips spec sections, keeps the feature tree to spec/plan/tasks
   diff-minimal/                 Minimum-diff mandate: re-derive the issue against main, then specify the smallest change; adds a mandatory Corrections + machine-checkable Scope discipline section and holds the plan to it

@@ -44,11 +44,11 @@ Run the standard `before_implement` hook chain exactly as the canonical `/specki
 | Harness | Subagent tool | Pass on every call |
 |---|---|---|
 | Claude Code | `Agent` | `model: "sonnet"` |
-| Codex | `spawn_agent` (then `wait_agent`) | `model: "gpt-6.1-terra"`, `fork_turns: "none"` |
+| Codex | `spawn_agent` (then `wait_agent`) | `model: "gpt-6.1-terra"`, `reasoning_effort: "medium"`, `fork_turns: "none"` |
 
 - If this session already runs on that model or a cheaper one (Haiku; a Luna model), omit `model` so the subagent inherits it. Never upgrade.
 - If the user's input names an implementer model, pass that one instead.
-- If the harness rejects the model, dispatch again without `model` and say so in the summary.
+- If the harness rejects the model or the effort, dispatch again without the rejected one and say so in the summary.
 - In any other harness, use its subagent tool without a model. With no subagent tool at all, run the tasks inline and say so in the summary.
 
 ### 3. Walk the DAG, one wave at a time
@@ -92,7 +92,7 @@ For each `Wave N` block in `## Execution Wave DAG`, in order:
 
 ### 4. Failure handling
 
-- If a subagent on the cheaper model could not complete a task, retry it **once** without `model`, so it runs on this session's model, and include the failed report in the prompt.
+- If a subagent on the cheaper model could not complete a task, retry it **once** without `model` or `reasoning_effort`, so it runs on this session's model, and include the failed report in the prompt.
 - If the task still fails: do NOT proceed to the next wave. Surface the failure, the agent's report, and the affected task IDs. Ask the user whether to retry, skip, or abort.
 - If a subagent reports it touched files outside the ones named in its task description: flag this in your end-of-wave summary. It is usually a sign the task was under-specified, not a sign to suppress the warning.
 

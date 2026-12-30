@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1 (2026-12-30)
+
+- Codex implement subagents are spawned with `reasoning_effort: "medium"`. Without it they ran at `low`.
+
 ## 1.6.0 (2026-12-30)
 
 - `/speckit-implement` runs every task in a subagent on the harness's cheaper model: `sonnet` in Claude Code, `gpt-6.1-terra` in Codex. Tasks without `[P]` used to run inline on the session's model; they now go to subagents one at a time. A task that fails is retried once on the session's model.
